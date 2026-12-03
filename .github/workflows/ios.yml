@@ -6,6 +6,8 @@ on:
 jobs:
   build:
     runs-on: macos-26
+    env:
+      HAS_ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,7 +23,7 @@ jobs:
         working-directory: ios-app/ios/App
         run: xcodebuild -project App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
       - name: Archive and upload to TestFlight
-        if: ${{ secrets.APP_STORE_CONNECT_API_KEY != '' }}
+        if: ${{ env.HAS_ASC_KEY != '' }}
         working-directory: ios-app/ios/App
         env:
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
