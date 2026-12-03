@@ -1,0 +1,35 @@
+name: iOS build
+on:
+  workflow_dispatch:
+  push:
+    paths: ['ios-app/**']
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Select Xcode 26
+        run: sudo xcode-select -s /Applications/Xcode_26.0.app || true
+      - name: Install and sync
+        working-directory: ios-app
+        run: |
+          npm ci
+          npx cap sync ios
+      - name: Build unsigned (simulator check)
+        working-directory: ios-app/ios/App
+        run: xcodebuild -project App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+      - name: Archive and upload to TestFlight
+        if: ${{ secrets.APP_STORE_CONNECT_API_KEY != '' }}
+        working-directory: ios-app/ios/App
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          KEY_B64: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          mkdir -p ~/private_keys
+          echo "$KEY_B64" | base64 -d > ~/private_keys/AuthKey_${KEY_ID}.p8
+          xcodebuild -project App.xcodeproj -scheme App -sdk iphoneos -configuration Release -archivePath build/App.xcarchive -allowProvisioningUpdates -authenticationKeyPath ~/private_keys/AuthKey_${KEY_ID}.p8 -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" archive
+          xcodebuild -exportArchive -archivePath build/App.xcarchive -exportPath build/export -exportOptionsPlist ExportOptions.plist -allowProvisioningUpdates -authenticationKeyPath ~/private_keys/AuthKey_${KEY_ID}.p8 -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"
+          xcrun altool --upload-app -f build/export/*.ipa -t ios --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
