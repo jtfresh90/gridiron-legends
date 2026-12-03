@@ -5,7 +5,7 @@ on:
     paths: ['ios-app/**']
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-latest
     env:
       HAS_ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
     steps:
