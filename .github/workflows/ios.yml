@@ -21,7 +21,7 @@ jobs:
           npx cap sync ios
       - name: Build unsigned (simulator check)
         working-directory: ios-app/ios/App
-        run: xcodebuild -project App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project App.xcodeproj -scheme App -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build
       - name: Archive and upload to TestFlight
         if: ${{ env.HAS_ASC_KEY != '' }}
         working-directory: ios-app/ios/App
@@ -32,6 +32,6 @@ jobs:
         run: |
           mkdir -p ~/private_keys
           echo "$KEY_B64" | base64 -d > ~/private_keys/AuthKey_${KEY_ID}.p8
-          xcodebuild -project App.xcodeproj -scheme App -sdk iphoneos -configuration Release -archivePath build/App.xcarchive -allowProvisioningUpdates -authenticationKeyPath ~/private_keys/AuthKey_${KEY_ID}.p8 -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" archive
+          xcodebuild -project App.xcodeproj -scheme App -sdk iphoneos -destination 'generic/platform=iOS' -configuration Release -archivePath build/App.xcarchive -allowProvisioningUpdates -authenticationKeyPath ~/private_keys/AuthKey_${KEY_ID}.p8 -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" archive
           xcodebuild -exportArchive -archivePath build/App.xcarchive -exportPath build/export -exportOptionsPlist ExportOptions.plist -allowProvisioningUpdates -authenticationKeyPath ~/private_keys/AuthKey_${KEY_ID}.p8 -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"
           xcrun altool --upload-app -f build/export/*.ipa -t ios --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
