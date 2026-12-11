@@ -5,7 +5,7 @@ on:
     paths: ['ios-app/**']
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: xcode-27
     env:
       HAS_ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
     steps:
@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - name: Select Xcode 26
-        run: sudo xcode-select -s /Applications/Xcode_26.0.app || true
+        run: sudo xcode-select -s /Applications/Xcode_27.1.app || true
       - name: Install iOS platform
         run: |
           sudo xcodebuild -license accept || true
