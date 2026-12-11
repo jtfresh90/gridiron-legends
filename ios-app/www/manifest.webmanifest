@@ -1,0 +1,27 @@
+{
+  "name": "Gridiron Champions",
+  "short_name": "Gridiron",
+  "description": "Full 11-on-11 American football on your phone. Design your teams, call the plays, build your franchise.",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0d265e",
+  "theme_color": "#0d265e",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}
