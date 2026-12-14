@@ -4,7 +4,7 @@
   "description": "Full 11-on-11 American football on your phone. Design your teams, call the plays, build your franchise.",
   "start_url": "./index.html",
   "display": "fullscreen",
-  "orientation": "landscape",
+  "orientation": "any",
   "background_color": "#0d265e",
   "theme_color": "#0d265e",
   "icons": [
