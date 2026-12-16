@@ -2,8 +2,8 @@
 <html lang="en"><head><meta charset="utf-8"><script>window.ORIGANIM=1;</script><script src="../models/player_p1.js"></script><script src="../models/player_p2.js"></script><script src="../models/player_p3.js"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Gridiron Legends</title>
-<link rel="icon" type="image/png" href="../favicon.png">
-<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,700;1,800;1,900&family=Playfair+Display:wght@700;900&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
@@ -212,7 +212,7 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
  <div id="final" hidden></div>
 </div>
 <div id="app"></div>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/","three/webgpu":"./vendor/three.webgpu.js","three/tsl":"./vendor/three.tsl.js"}}</script>
 <script type="module">
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -221,9 +221,943 @@ import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import * as fflate from 'three/addons/libs/fflate.module.js';
 window.fflate = fflate;
-window.THREE = {...THREE, GLTFLoader, FBXLoader, GLTFExporter, SkeletonUtils};
+// TSL ports of Gridiron's 8 ShaderMaterials (test48 source, offsets in
+// ../shader-sites.txt). For WebGPURenderer (ThreeRT path); the r187 WebGL
+// build keeps the GLSL originals. Uniforms are returned alongside each
+// material so callers can drive them exactly like the GLSL uniforms.
+//
+// Colour-space notes (step 3 findings): the GLSL impostor shader's
+// LinearTosRGB/sRGBToLinear are fixed sRGB OETF/EOTF. In TSL the atlas
+// render-target texture is linear; colorNode output is treated as linear
+// working colour and converted by the renderer, so the port does the
+// recolour maths in sRGB (via the same OETF/EOTF helpers) and returns
+// linear, matching the GLSL final linearToOutputTexel(sRGBToLinear(o)).
+
+function makePorts(THREE, TSL) {
+  const {
+    Fn, uniform, texture, uv, vec2, vec3, vec4, float, mix, clamp, pow,
+    dot, fract, sin, cos, step, smoothstep, max, min, attribute, varying,
+    positionLocal, cameraPosition, modelWorldMatrix, instanceMatrix,
+    instancedBufferAttribute, pointUV, If, Discard, normalize, cross,
+    length, floor, mod, abs, cameraWorldMatrix, cameraViewMatrix,
+  } = TSL;
+
+  // Game uniform objects ({value}) -> TSL uniform kept in sync on write.
+  function syncU(src, dflt) {
+    if (!src || typeof src !== 'object' || !('value' in src)) return uniform(dflt);
+    if (src.__tslU) return src.__tslU;
+    const u = uniform(src.value);
+    src.__tslU = u;
+    let v = src.value;
+    Object.defineProperty(src, 'value', {
+      get() { return v; },
+      set(nv) { v = nv; u.value = nv; },
+      enumerable: true, configurable: true,
+    });
+    return u;
+  }
+
+  const srgbOETF = Fn(([c]) => mix(c.mul(12.92), pow(c, vec3(1 / 2.4)).mul(1.055).sub(0.055), step(0.0031308, c)));
+  const srgbEOTF = Fn(([c]) => mix(c.div(12.92), pow(c.add(0.055).div(1.055), vec3(2.4)), step(0.04045, c)));
+
+  // SM0 bright-pass (bloom threshold)
+  function brightPass(tex) {
+    const uThr = uniform(0.8);
+    const m = new THREE.MeshBasicNodeMaterial({ depthTest: false, depthWrite: false });
+    const tNode = texture(tex, vec2(uv().x, float(1).sub(uv().y)));
+    m.colorNode = Fn(() => {
+      const c = tNode.rgb;
+      const l = max(c.r, max(c.g, c.b));
+      return c.mul(smoothstep(uThr, uThr.add(0.35), l));
+    })();
+    return { material: m, uniforms: { uThr }, texNodes: { tD: tNode } };
+  }
+
+  // SM1 5-tap gaussian blur (uDir in uv units, signed per pass)
+  function blurPass(tex) {
+    const uDir = uniform(new THREE.Vector2());
+    const m = new THREE.MeshBasicNodeMaterial({ depthTest: false, depthWrite: false });
+    const puv = vec2(uv().x, float(1).sub(uv().y));
+    const taps = [texture(tex, puv),
+      texture(tex, puv.add(uDir.mul(1.385))), texture(tex, puv.add(uDir.mul(-1.385))),
+      texture(tex, puv.add(uDir.mul(3.231))), texture(tex, puv.add(uDir.mul(-3.231)))];
+    m.colorNode = Fn(() => taps[0].rgb.mul(0.227)
+      .add(taps[1].rgb.add(taps[2].rgb).mul(0.316))
+      .add(taps[3].rgb.add(taps[4].rgb).mul(0.07)))();
+    return { material: m, uniforms: { uDir }, texNodes: { tD: taps } };
+  }
+
+  // SM2 final composite: exposure + bloom, ACES, sat/contrast/warm,
+  // vignette, sRGB encode, dither. NOTE: GLSL fin encodes sRGB itself and
+  // the WebGL build renders it to canvas with output conversion identity.
+  // Under WebGPURenderer the renderer encodes; set material toneMapped /
+  // renderer outputColorSpace accordingly and drop srgbOETF if double-encoded
+  // (flagged in TSL-PORTS.md; kept here for byte-parity with GLSL).
+  function finalPass(tex, bloomTex) {
+    const u = {
+      uExp: uniform(1), uBl: uniform(0.5), uSat: uniform(1), uCon: uniform(1),
+      uWarm: uniform(0), uVig: uniform(0.3), uT: uniform(0),
+    };
+    const aces = Fn(([x0]) => {
+      const x = x0.mul(0.6);
+      return clamp(x.mul(x.mul(2.51).add(0.03)).div(x.mul(x.mul(2.43).add(0.59)).add(0.14)), 0, 1);
+    });
+    const m = new THREE.MeshBasicNodeMaterial({ depthTest: false, depthWrite: false });
+    const puv = vec2(uv().x, float(1).sub(uv().y));
+    const tNode = texture(tex, puv), bNode = texture(bloomTex, puv);
+    m.colorNode = Fn(() => {
+      let c = tNode.rgb.mul(u.uExp).add(bNode.rgb.mul(u.uBl));
+      c = aces(c.mul(1.45));
+      const l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, u.uSat);
+      c = c.sub(0.18).mul(u.uCon).add(0.18);
+      c = c.mul(vec3(u.uWarm.mul(0.06).add(1), 1, float(1).sub(u.uWarm.mul(0.06))));
+      const d = puv.sub(0.5);
+      c = c.mul(float(1).sub(u.uVig.mul(smoothstep(0.25, 0.85, dot(d, d).mul(2.2)))));
+      c = clamp(c, 0, 1); // renderer output encoding applies sRGB
+      const n = fract(sin(dot(puv.mul(vec2(12.9898, 78.233)).add(u.uT), vec2(1))).mul(43758.5453)).sub(0.5).div(255);
+      return c.add(n);
+    })();
+    return { material: m, uniforms: u, texNodes: { tD: tNode, tB: bNode } };
+  }
+
+  // SM3 crowd impostor cards (billboarded, atlas + mask recolour)
+  function impostor(colTex, mskTex, lv, lk, shared) {
+    const uTime = syncU(shared && shared.uTime, 0), uExcite = syncU(shared && shared.uExcite, 0), uLit = uniform(1);
+    const uLv = uniform(new THREE.Vector3(...lv)), uLk = uniform(new THREE.Vector3(...lk));
+    const cellO = attribute('cellO', 'vec4');
+    const iShirt = attribute('iShirt', 'vec3');
+    const iPants = attribute('iPants', 'vec3');
+    const iSkin = attribute('iSkin', 'vec3');
+    const iHair = attribute('iHair', 'vec3');
+    const iPh = attribute('iPh', 'vec2');
+    const vU = varying(vec2(0)), vS = varying(vec3(0)), vP = varying(vec3(0)),
+      vK = varying(vec3(0)), vH = varying(vec3(0));
+    const m = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
+    // NOTE: positionNode is local-space; NodeMaterial applies model+instance
+    // transforms after it, so the GLSL world-space billboard cannot be copied
+    // verbatim with InstancedMesh (double transform). Port takes per-instance
+    // iPos (centre, world) + iScale attributes and renders as a plain Mesh
+    // with InstancedBufferGeometry; fanLayout writes iPos/iScale alongside
+    // instanceMatrix in the game integration.
+    const iPos = attribute('iPos', 'vec3');
+    const iScale = attribute('iScale', 'float');
+    m.positionNode = Fn(() => {
+      let tc = cameraPosition.sub(iPos); tc = vec3(tc.x, 0, tc.z);
+      tc = normalize(tc.add(vec3(1e-4, 0, 0)));
+      const rt = normalize(cross(vec3(0, 1, 0), tc));
+      const hop = max(0.0, sin(uTime.mul(iPh.y).add(iPh.x))).mul(uExcite.mul(0.45).add(0.03));
+      const wp = iPos.add(rt.mul(positionLocal.x.mul(iScale)))
+        .add(vec3(0, 1, 0).mul(positionLocal.y.mul(iScale).add(hop)));
+      let lu = uv();
+      If(iPh.x.greaterThan(3.14), () => { lu = vec2(float(1).sub(lu.x), lu.y); });
+      let co = cellO.xy.toVar();
+      const ci = floor(co.x.mul(8).add(0.5));
+      If(ci.equal(2), () => {
+        const fr = floor(mod(uTime.mul(uExcite.mul(3.5).add(2.2)).add(iPh.x.mul(1.7)), 3));
+        co.x.assign(mix(mix(float(2 / 8), float(4 / 8), step(0.5, fr)), float(5 / 8), step(1.5, fr)));
+      });
+      vU.assign(co.add(lu.mul(cellO.zw)));
+      vS.assign(iShirt); vP.assign(iPants); vK.assign(iSkin); vH.assign(iHair);
+      return wp;
+    })();
+    m.colorNode = Fn(() => {
+      const b = texture(colTex, vU);
+      If(b.a.lessThan(0.5), () => { Discard(); });
+      const sc = srgbOETF(b.rgb.div(max(b.a, 0.001)));
+      const mk = texture(mskTex, vU);
+      const l = dot(sc, vec3(0.3, 0.59, 0.11));
+      const o = sc.toVar();
+      If(mk.r.greaterThan(0.5), () => { o.assign(vS.mul(clamp(l.div(uLv.x), 0.5, 1.35))); })
+        .ElseIf(mk.g.greaterThan(0.5), () => { o.assign(vP.mul(clamp(l.div(uLv.y), 0.5, 1.7))); })
+        .ElseIf(mk.b.greaterThan(0.5), () => { o.assign(vH.mul(min(1.6, l.div(uLv.z))).add(0.02)); })
+        .Else(() => {
+          const mx = max(sc.r, max(sc.g, sc.b)), mn = min(sc.r, min(sc.g, sc.b));
+          const s = mx.greaterThan(0).select(mx.sub(mn).div(mx), float(0));
+          If(sc.r.greaterThan(sc.g).and(sc.g.greaterThanEqual(sc.b.mul(0.85)))
+            .and(s.greaterThan(0.18)).and(s.lessThan(0.72)).and(mx.greaterThan(0.25)), () => {
+            o.assign(max(sc.mul(vK).div(uLk), vK.mul(0.6)));
+          });
+        });
+      return srgbEOTF(clamp(o.mul(uLit), 0, 1));
+    })();
+    return { material: m, uniforms: { uTime, uExcite, uLit, uLv, uLk } };
+  }
+
+  // SM4 sky dome (gradient + sun/moon/stars + fbm clouds)
+  function sky(init) {
+    const u = {
+      uTop: uniform(new THREE.Vector3(0.16,0.35,0.60)), uMid: uniform(new THREE.Vector3(0.48,0.65,0.85)),
+      uHor: uniform(new THREE.Vector3(0.87,0.91,0.95)), uSunC: uniform(new THREE.Vector3(1.0,0.95,0.85)),
+      uSun: uniform(new THREE.Vector3(0.4, 0.6, 0.3).normalize()),
+      uCov: uniform(0.3), uDark: uniform(0), uTime: uniform(0), uNight: uniform(0),
+    };
+    if (init) for (const k in init) if (u[k]) u[k].value = init[k].value;
+    const h = Fn(([p]) => fract(sin(dot(p, vec2(127.1, 311.7))).mul(43758.5453)));
+    const n = Fn(([p]) => {
+      const i = floor(p), f0 = fract(p), f = f0.mul(f0).mul(float(3).sub(f0.mul(2)));
+      return mix(mix(h(i), h(i.add(vec2(1, 0))), f.x), mix(h(i.add(vec2(0, 1))), h(i.add(vec2(1, 1))), f.x), f.y);
+    });
+    const fbm = Fn(([p0]) => {
+      let v = float(0), a = float(0.5), p = p0;
+      for (let i = 0; i < 5; i++) { v = v.add(a.mul(n(p))); p = p.mul(2.03).add(vec2(1.7, 9.2)); a = a.mul(0.5); }
+      return v;
+    });
+    const fbm3 = Fn(([p0]) => {
+      let v = float(0), a = float(0.5), p = p0;
+      for (let i = 0; i < 3; i++) { v = v.add(a.mul(n(p))); p = p.mul(2.11).add(vec2(4.3, 1.9)); a = a.mul(0.5); }
+      return v;
+    });
+    const vD = varying(normalize(positionLocal));
+    const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false });
+    m.colorNode = Fn(() => {
+      const d = normalize(vD), y = d.y;
+      let c = mix(u.uHor.mul(0.8),
+        mix(u.uHor, mix(u.uMid, u.uTop, smoothstep(0.22, 1.0, y)), smoothstep(0.0, 0.22, y)),
+        step(0.0, y)).toVar();
+      const sd = max(dot(d, u.uSun), 0.0);
+      c.addAssign(u.uSunC.mul(pow(sd, 900).mul(5).add(pow(sd, 90).mul(0.8))
+        .add(pow(sd, 18).mul(0.35)).add(pow(sd, 4).mul(0.14))).mul(float(1).sub(u.uCov.mul(0.85))));
+      c.addAssign(u.uSunC.mul(pow(sd, 2).mul(0.12))
+        .mul(float(1).sub(smoothstep(0.02, 0.5, y))).mul(float(1).sub(u.uCov.mul(0.6))));
+      c.assign(mix(c, u.uHor, pow(float(1).sub(clamp(y.mul(2.2), 0, 1)), 2).mul(0.45)
+        .mul(float(1).sub(u.uCov.mul(0.5)))));
+      If(u.uNight.greaterThan(0.5).and(y.greaterThan(0.0)), () => {
+        const md = max(dot(d, u.uSun.negate()), 0.0);
+        c.addAssign(vec3(0.9, 0.94, 1.0).mul(pow(md, 1200).mul(3).add(pow(md, 40).mul(0.18))));
+        const sp = d.xz.div(y.add(0.05)).mul(60);
+        const tw = sin(u.uTime.mul(2.0).add(h(floor(sp)).mul(40))).mul(0.25).add(0.75);
+        const st = step(0.9975, h(floor(sp))).mul(float(1).sub(u.uCov)).mul(tw);
+        c.addAssign(vec3(st).mul(0.85));
+        c.addAssign(vec3(0.02, 0.03, 0.06).mul(n(d.xz.mul(3).add(3))));
+      });
+      If(y.greaterThan(-0.02), () => {
+        const q = d.xz.div(y.add(0.12)).mul(1.4);
+        const w = vec2(
+          fbm3(q.add(vec2(u.uTime.mul(0.008), u.uTime.mul(0.003)))),
+          fbm3(q.add(vec2(3.7, 8.1)).sub(vec2(u.uTime.mul(0.006), 0))));
+        const p = q.add(w.mul(0.35)).add(vec2(u.uTime.mul(0.012), u.uTime.mul(0.004)));
+        const cl = fbm(p), cl2 = fbm3(p.mul(2.3).add(5.0));
+        const cov = float(1).sub(u.uCov);
+        const k = smoothstep(cov.sub(0.08), cov.add(0.3), cl.mul(0.72).add(cl2.mul(0.38)));
+        const lit = clamp(dot(normalize(vec3(d.x, 0, d.z)),
+          normalize(vec3(u.uSun.x, 0, u.uSun.z))).mul(0.5).add(0.5), 0, 1);
+        let cc = mix(vec3(1), u.uSunC, 0.22).mul(float(1).sub(u.uDark))
+          .add(vec3(0.02).mul(u.uNight)).toVar();
+        const sh = smoothstep(0.25, 0.95, cl2);
+        cc.assign(mix(cc, cc.mul(float(0.5).sub(u.uDark.mul(0.35))), sh.mul(u.uCov)));
+        cc.mulAssign(lit.mul(float(1).sub(u.uCov.mul(0.7))).mul(0.5).add(0.72));
+        cc.addAssign(u.uSunC.mul(pow(sd, 8).mul(0.45)).mul(float(1).sub(u.uCov)));
+        c.assign(mix(c, cc.mul(mix(float(1), float(0.12), step(0.5, u.uNight))),
+          k.mul(smoothstep(-0.02, 0.15, y))));
+        const cp = d.xz.div(y.add(0.25)).mul(3.2)
+          .add(vec2(u.uTime.mul(0.02), u.uTime.mul(0.006)));
+        const ci = fbm3(cp.mul(vec2(1.0, 3.0)));
+        const ck = smoothstep(0.62, 0.85, ci).mul(0.5)
+          .mul(float(1).sub(u.uCov)).mul(float(1).sub(u.uNight));
+        c.assign(mix(c, vec3(0.95).mul(float(1).sub(u.uDark.mul(0.7))),
+          ck.mul(smoothstep(0.05, 0.4, y))));
+      });
+      c.assign(mix(c, u.uHor.mul(float(1).sub(u.uDark.mul(0.6))),
+        u.uDark.mul(0.5).mul(smoothstep(0.5, 0.0, y))));
+      return c;
+    })();
+    return { material: m, uniforms: u };
+  }
+
+  // SM5 rain streaks (LineSegments, additive)
+  function rain(shared) {
+    const u = {
+      uTime: syncU(shared && shared.uTime, 0), uWind: syncU(shared && shared.uWind, new THREE.Vector2(2, 0)),
+      uBox: syncU(shared && shared.uBox, new THREE.Vector3(120, 40, 120)), uC: syncU(shared && shared.uC, new THREE.Vector3()),
+      uOp: syncU(shared && shared.uOp, 0.8),
+    };
+    const sd = attribute('sd', 'vec4');
+    const vA = varying(float(0));
+    const m = new THREE.LineBasicNodeMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    m.positionNode = Fn(() => {
+      const sp = float(26);
+      const y = mod(sd.z.mul(u.uBox.y).sub(u.uTime.mul(sp)), u.uBox.y);
+      let p = vec3(sd.x.sub(0.5).mul(u.uBox.x), y, sd.y.sub(0.5).mul(u.uBox.z))
+        .add(vec3(u.uC.x, 0, u.uC.z));
+      p = p.add(vec3(u.uWind.mul(y.div(sp)).x, 0, u.uWind.mul(y.div(sp)).y));
+      const v = normalize(vec3(u.uWind.x, sp.negate(), u.uWind.y));
+      p = p.add(v.mul(sd.w).mul(1.1));
+      vA.assign(step(0.0001, sd.w));
+      return p;
+    })();
+    m.colorNode = vec3(0.72, 0.78, 0.86);
+    m.opacityNode = u.uOp.mul(0.32).mul(vA);
+    return { material: m, uniforms: u };
+  }
+
+  // SM6 snow: instanced billboard quads (WebGPU points are 1px only).
+  // World size matches GLSL gl_PointSize=uPx*.045*sd.w/depth with
+  // uPx=pixelRatio*height: diameter = 2*.045*sd.w metres.
+  function snow(shared) {
+    const u = {
+      uTime: syncU(shared && shared.uTime, 0), uWind: syncU(shared && shared.uWind, new THREE.Vector2(2, 0)),
+      uBox: syncU(shared && shared.uBox, new THREE.Vector3(120, 40, 120)), uC: syncU(shared && shared.uC, new THREE.Vector3()),
+      uOp: syncU(shared && shared.uOp, 0.8), uPx: syncU(shared && shared.uPx, 600),
+    };
+    const sd = attribute('sd', 'vec4');
+    const vF = varying(float(0));
+    const vUvQ = varying(uv());
+    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
+    m.positionNode = Fn(() => {
+      const sp = sd.w.mul(1.6);
+      const y = mod(sd.z.mul(u.uBox.y).sub(u.uTime.mul(sp)), u.uBox.y);
+      let p = vec3(sd.x.sub(0.5).mul(u.uBox.x), y, sd.y.sub(0.5).mul(u.uBox.z))
+        .add(vec3(u.uC.x, 0, u.uC.z));
+      p = p.add(vec3(sin(u.uTime.mul(0.7).add(sd.z.mul(40))).mul(0.9), 0,
+        cos(u.uTime.mul(0.53).add(sd.x.mul(30))).mul(0.7)));
+      const mv = cameraViewMatrix.mul(vec4(p, 1));
+      vF.assign(clamp(mv.z.negate().sub(1).div(3), 0, 1));
+      const size = clamp(u.uPx.mul(0.045).mul(sd.w).div(mv.z.negate()), 1, 40)
+        .mul(mv.z.negate()).div(u.uPx).mul(2); // px clamp -> world diameter
+      const right = cameraWorldMatrix[0].xyz, up = cameraWorldMatrix[1].xyz;
+      return p.add(right.mul(positionLocal.x.mul(size))).add(up.mul(positionLocal.y.mul(size)));
+    })();
+    m.colorNode = vec3(0.97, 0.98, 1);
+    m.opacityNode = Fn(() => {
+      const c = vUvQ.sub(0.5);
+      const d = dot(c, c).mul(4);
+      return float(1).sub(smoothstep(0.2, 1, d)).mul(u.uOp).mul(vF);
+    })();
+    return { material: m, uniforms: u, quad: true };
+  }
+
+  // SM7 rain splash rings: instanced quads lying flat (GLSL points).
+  // World diameter = 2*(.05+.25*t) metres, same px-clamp conversion.
+  function splash(shared) {
+    const u = {
+      uTime: syncU(shared && shared.uTime, 0), uC: syncU(shared && shared.uC, new THREE.Vector3()),
+      uOp: syncU(shared && shared.uOp, 0.8), uPx: syncU(shared && shared.uPx, 600),
+    };
+    const sd = attribute('sd', 'vec4');
+    const vT = varying(float(0));
+    const vUvQ = varying(uv());
+    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
+    m.positionNode = Fn(() => {
+      const t = fract(u.uTime.mul(1.7).add(sd.z));
+      vT.assign(t);
+      const p = vec3(sd.x.sub(0.5).mul(60), 0.03, sd.y.sub(0.5).mul(60))
+        .add(vec3(u.uC.x, 0, u.uC.z));
+      const mv = cameraViewMatrix.mul(vec4(p, 1));
+      const size = clamp(u.uPx.mul(t.mul(0.25).add(0.05)).div(mv.z.negate()), 1, 30)
+        .mul(mv.z.negate()).div(u.uPx).mul(2);
+      return p.add(vec3(positionLocal.x.mul(size), 0, positionLocal.y.mul(size).mul(2.6)));
+    })();
+    m.colorNode = vec3(0.8, 0.85, 0.9);
+    m.opacityNode = Fn(() => {
+      const c = vUvQ.sub(0.5).mul(vec2(1, 2.6));
+      const d = length(c).mul(2);
+      const ring = smoothstep(0.15, 0.0, abs(d.sub(0.8)));
+      return ring.mul(float(1).sub(vT)).mul(u.uOp).mul(0.5);
+    })();
+    return { material: m, uniforms: u, quad: true };
+  }
+
+  return { brightPass, blurPass, finalPass, impostor, sky, rain, snow, splash };
+}
+
+// Step 4: GLSL-body -> TSL transpiler + node-material composition wrapper.
+//
+// The game's 15 onBeforeCompile sites inject imperative GLSL into
+// map_fragment / begin_vertex. Rather than hand-rewriting each generated
+// body (kitLegWrap and rpShade build theirs from closure state), the exact
+// runtime body string is parsed here (restricted dialect: decls, assign,
+// if/else, for-unroll, ternary, swizzles, constructors, builtin calls,
+// texture2D, discard) and executed as a TSL Fn with VarNodes, so logic
+// parity is by construction. Composition: a material keeps a chain of
+// wraps (e.g. p2Mat -> addFabric, refMats -> refLegWrapAll); each rebuild
+// replays the chain in order inside one colorNode/positionNode Fn, exactly
+// like stacked onBeforeCompile injections. Conversion to a node material
+// is in place (identity/uuid preserved) because addFabric callers discard
+// the return value and rely on mutation.
+//
+// Uniform sources are the game's {value} objects; a forwarding accessor
+// keeps the TSL uniform in sync when game code writes .value (fanU, GRIME,
+// FAB._on, FIELDU.uWear, sky/wx uniforms). Vector/Color values are shared
+// by reference, so in-place .set() updates are seen directly.
+
+function makeTSLHelper(THREE, TSL) {
+  const {
+    Fn, uniform, uniformArray, texture, uv, vec2, vec3, vec4, float, int,
+    bool: boolNode, mat3, mat4, attribute, varying, positionLocal,
+    normalLocal, normalView, cameraPosition, cameraViewMatrix,
+    modelWorldMatrix, frontFacing, vertexColor, materialColor,
+    materialOpacity, If, Discard,
+  } = TSL;
+
+  const srgbOETF = Fn(([c]) => TSL.mix(c.mul(12.92),
+    TSL.pow(c, vec3(1 / 2.4)).mul(1.055).sub(0.055), TSL.step(0.0031308, c)));
+  const srgbEOTF = Fn(([c]) => TSL.mix(c.div(12.92),
+    TSL.pow(c.add(0.055).div(1.055), vec3(2.4)), TSL.step(0.04045, c)));
+
+  // ---------- uniform sync ----------
+  function syncUniform(src) {
+    // src: {value} game uniform object, or a raw value.
+    if (!src || typeof src !== 'object' || !('value' in src) || src.isNode) {
+      return uniform(src);
+    }
+    if (src.__tslU) return src.__tslU;
+    const u = uniform(src.value);
+    src.__tslU = u;
+    let v = src.value;
+    Object.defineProperty(src, 'value', {
+      get() { return v; },
+      set(nv) { v = nv; u.value = nv; },
+      enumerable: true, configurable: true,
+    });
+    return u;
+  }
+  function syncTexture(src) {
+    // src: {value: Texture} or Texture. Returns a texture() node factory
+    // input: a TextureNode whose .value follows the source.
+    const texObj = src && src.isTexture ? src : (src && src.value);
+    const node = texture(texObj || dummyTex());
+    if (src && typeof src === 'object' && !src.isTexture && 'value' in src) {
+      if (src.__tslTex) return src.__tslTex;
+      src.__tslTex = node;
+      let v = src.value;
+      Object.defineProperty(src, 'value', {
+        get() { return v; },
+        set(nv) { v = nv; node.value = nv || dummyTex(); },
+        enumerable: true, configurable: true,
+      });
+    }
+    return node;
+  }
+  let _dummy = null;
+  function dummyTex() {
+    if (!_dummy) {
+      const c = document.createElement('canvas'); c.width = c.height = 1;
+      const x = c.getContext('2d'); x.fillStyle = '#808080'; x.fillRect(0, 0, 1, 1);
+      _dummy = new THREE.CanvasTexture(c);
+    }
+    return _dummy;
+  }
+
+  // ---------- GLSL tokenizer / parser ----------
+  const TYPES = new Set(['float', 'int', 'bool', 'vec2', 'vec3', 'vec4', 'mat3', 'mat4']);
+  function tokenize(src) {
+    const toks = [];
+    let i = 0;
+    while (i < src.length) {
+      const ch = src[i];
+      if (/\s/.test(ch)) { i++; continue; }
+      if (ch === '/' && src[i + 1] === '*') { const e = src.indexOf('*/', i + 2); i = e < 0 ? src.length : e + 2; continue; }
+      if (ch === '/' && src[i + 1] === '/') { const e = src.indexOf('\n', i); i = e < 0 ? src.length : e; continue; }
+      const num = /^(?:\d+\.\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\d+(?:[eE][+-]?\d+)?)/.exec(src.slice(i));
+      if (num && /[\d.]/.test(ch)) { toks.push({ t: 'num', v: parseFloat(num[0]) }); i += num[0].length; continue; }
+      const id = /^[A-Za-z_]\w*/.exec(src.slice(i));
+      if (id) { toks.push({ t: 'id', v: id[0] }); i += id[0].length; continue; }
+      const two = src.slice(i, i + 2);
+      if (['<=', '>=', '==', '!=', '&&', '||', '+=', '-=', '*=', '/=', '++', '--'].includes(two)) {
+        toks.push({ t: 'op', v: two }); i += 2; continue;
+      }
+      toks.push({ t: 'op', v: ch }); i++;
+    }
+    toks.push({ t: 'eof', v: '' });
+    return toks;
+  }
+
+  function parse(src) {
+    const toks = tokenize(src);
+    let p = 0;
+    const peek = () => toks[p];
+    const next = () => toks[p++];
+    const expect = (v) => { const t = next(); if (t.v !== v) throw new Error('glsl2tsl: expected ' + v + ' got ' + t.v + ' in: ' + src.slice(0, 200)); };
+    const isOp = (v) => peek().t === 'op' && peek().v === v;
+    const isId = (v) => peek().t === 'id' && (v === undefined || peek().v === v);
+
+    function parseBlock() {
+      expect('{');
+      const body = [];
+      while (!isOp('}')) body.push(parseStmt());
+      expect('}');
+      return { k: 'block', body };
+    }
+    function parseStmt() {
+      if (isOp('{')) return parseBlock();
+      if (isOp(';')) { next(); return { k: 'empty' }; }
+      if (isId('if')) {
+        next(); expect('('); const cond = parseExpr(); expect(')');
+        const then = parseStmt();
+        let els = null;
+        if (isId('else')) { next(); els = parseStmt(); }
+        return { k: 'if', cond, then, els };
+      }
+      if (isId('for')) {
+        next(); expect('(');
+        const init = parseStmt();
+        const cond = parseExpr(); expect(';');
+        const step = parseExpr(); expect(')');
+        const body = parseStmt();
+        return { k: 'for', init, cond, step, body };
+      }
+      if (isId('discard')) { next(); expect(';'); return { k: 'discard' }; }
+      if (isId('return')) { next(); if (isOp(';')) { next(); return { k: 'return', expr: null }; } const e = parseExpr(); expect(';'); return { k: 'return', expr: e }; }
+      if (peek().t === 'id' && TYPES.has(peek().v) && toks[p + 1].t === 'id') {
+        const type = next().v;
+        const decls = [];
+        for (;;) {
+          const name = next().v;
+          let init = null;
+          if (isOp('=')) { next(); init = parseAssign(); }
+          decls.push({ name, init });
+          if (isOp(',')) { next(); continue; }
+          break;
+        }
+        expect(';');
+        return { k: 'decl', type, decls };
+      }
+      const e = parseExpr();
+      expect(';');
+      return { k: 'expr', expr: e };
+    }
+    function parseExpr() { return parseAssign(); }
+    function parseAssign() {
+      const lhs = parseTernary();
+      if (peek().t === 'op' && ['=', '+=', '-=', '*=', '/='].includes(peek().v)) {
+        const op = next().v;
+        const rhs = parseAssign();
+        return { k: 'assign', op, lhs, rhs };
+      }
+      return lhs;
+    }
+    function parseTernary() {
+      const c = parseOr();
+      if (isOp('?')) { next(); const a = parseAssign(); expect(':'); const b = parseTernary(); return { k: 'tern', c, a, b }; }
+      return c;
+    }
+    const binLevel = (sub, ops) => () => {
+      let l = sub();
+      while (peek().t === 'op' && ops.includes(peek().v)) { const op = next().v; const r = sub(); l = { k: 'bin', op, l, r }; }
+      return l;
+    };
+    const parseOr = binLevel(() => parseAnd(), ['||']);
+    const parseAnd = binLevel(() => parseEq(), ['&&']);
+    const parseEq = binLevel(() => parseRel(), ['==', '!=']);
+    const parseRel = binLevel(() => parseAdd(), ['<', '>', '<=', '>=']);
+    const parseAdd = binLevel(() => parseMul(), ['+', '-']);
+    const parseMul = binLevel(() => parseUnary(), ['*', '/', '%']);
+    function parseUnary() {
+      if (isOp('-') || isOp('!') || isOp('+')) { const op = next().v; return { k: 'un', op, e: parseUnary() }; }
+      if (isOp('++') || isOp('--')) { const op = next().v; return { k: 'pre', op, e: parseUnary() }; }
+      return parsePostfix();
+    }
+    function parsePostfix() {
+      let e = parsePrimary();
+      for (;;) {
+        if (isOp('.')) { next(); const name = next().v; e = { k: 'swz', e, name }; continue; }
+        if (isOp('[')) { next(); const idx = parseExpr(); expect(']'); e = { k: 'idx', e, idx }; continue; }
+        if (isOp('++') || isOp('--')) { const op = next().v; e = { k: 'post', op, e }; continue; }
+        break;
+      }
+      return e;
+    }
+    function parsePrimary() {
+      const t = next();
+      if (t.t === 'num') return { k: 'num', v: t.v };
+      if (t.t === 'op' && t.v === '(') { const e = parseExpr(); expect(')'); return e; }
+      if (t.t === 'id') {
+        if (t.v === 'true') return { k: 'bool', v: true };
+        if (t.v === 'false') return { k: 'bool', v: false };
+        if (isOp('(')) {
+          next();
+          const args = [];
+          if (!isOp(')')) { for (;;) { args.push(parseAssign()); if (isOp(',')) { next(); continue; } break; } }
+          expect(')');
+          return { k: 'call', name: t.v, args };
+        }
+        return { k: 'id', v: t.v };
+      }
+      throw new Error('glsl2tsl: unexpected token ' + t.v + ' in: ' + src.slice(0, 200));
+    }
+    const body = [];
+    while (peek().t !== 'eof') body.push(parseStmt());
+    return body;
+  }
+
+  // ---------- AST execution as TSL ----------
+  const BUILTIN1 = ['sin', 'cos', 'tan', 'asin', 'acos', 'abs', 'sign', 'floor',
+    'ceil', 'fract', 'exp', 'log', 'exp2', 'log2', 'sqrt', 'inversesqrt',
+    'length', 'normalize', 'fwidth', 'dFdx', 'dFdy', 'radians', 'degrees', 'trunc', 'round'];
+  const BUILTINN = ['atan', 'pow', 'mod', 'min', 'max', 'clamp', 'mix', 'step',
+    'smoothstep', 'distance', 'dot', 'cross', 'reflect'];
+
+  function execBody(ast, env) {
+    // env: Map name -> node (VarNode for assignables)
+    const lookup = (name) => {
+      if (env.has(name)) return env.get(name);
+      throw new Error('glsl2tsl: unknown identifier ' + name);
+    };
+    function ev(e) {
+      switch (e.k) {
+        case 'num': return float(e.v);
+        case 'bool': return boolNode(e.v);
+        case 'id': return lookup(e.v);
+        case 'swz': return ev(e.e)[e.name];
+        case 'idx': {
+          const base = ev(e.e);
+          const idx = ev(e.idx);
+          if (base && base.isUniformArrayNode) return base.element(idx.toInt ? idx.toInt() : idx);
+          return base.element ? base.element(idx) : base[idx];
+        }
+        case 'un': {
+          const v = ev(e.e);
+          if (e.op === '-') return v.negate();
+          if (e.op === '!') return v.not();
+          return v;
+        }
+        case 'pre': case 'post': {
+          const target = ev(e.e);
+          const d = e.op === '++' ? 1 : -1;
+          target.addAssign(float(d));
+          return target;
+        }
+        case 'bin': {
+          const l = ev(e.l), r = ev(e.r);
+          switch (e.op) {
+            case '+': return l.add(r);
+            case '-': return l.sub(r);
+            case '*': return l.mul(r);
+            case '/': return l.div(r);
+            case '%': return l.mod(r);
+            case '<': return l.lessThan(r);
+            case '>': return l.greaterThan(r);
+            case '<=': return l.lessThanEqual(r);
+            case '>=': return l.greaterThanEqual(r);
+            case '==': return l.equal(r);
+            case '!=': return l.notEqual(r);
+            case '&&': return l.and(r);
+            case '||': return l.or(r);
+          }
+          throw new Error('glsl2tsl: op ' + e.op);
+        }
+        case 'tern': return ev(e.c).select(ev(e.a), ev(e.b));
+        case 'assign': {
+          const rhs = ev(e.rhs);
+          const target = ev(e.lhs);
+          if (e.op === '=') target.assign(rhs);
+          else if (e.op === '+=') target.addAssign(rhs);
+          else if (e.op === '-=') target.subAssign(rhs);
+          else if (e.op === '*=') target.mulAssign(rhs);
+          else if (e.op === '/=') target.divAssign(rhs);
+          return target;
+        }
+        case 'call': return call(e);
+      }
+      throw new Error('glsl2tsl: expr ' + e.k);
+    }
+    function call(e) {
+      const name = e.name;
+      if (name === 'texture2D' || name === 'texture') {
+        const sampler = e.args[0];
+        if (sampler.k !== 'id') throw new Error('glsl2tsl: sampler must be identifier');
+        const texNode = lookup('__tex_' + sampler.v);
+        // texNode is a TextureNode; sample it at the given uv by cloning
+        // its uv input: TSL texture nodes accept .sample? The supported
+        // route is texture(tex, uvNode) sharing the same Texture object.
+        const uvNode = ev(e.args[1]);
+        return texture(texNode.value, uvNode);
+      }
+      const args = e.args.map(ev);
+      if (name === 'vec2') return vec2(...args);
+      if (name === 'vec3') return vec3(...args);
+      if (name === 'vec4') return vec4(...args);
+      if (name === 'float') return float(args[0]);
+      if (name === 'int') return int(args[0]);
+      if (name === 'bool') return boolNode(args[0]);
+      if (name === 'mat3') return mat3(args[0]);
+      if (name === 'mat4') return mat4(args[0]);
+      if (name === 'sRGBTransferOETF' || name === 'LinearTosRGB') {
+        const v = args[0];
+        return vec4(srgbOETF(v.rgb), v.a);
+      }
+      if (name === 'sRGBTransferEOTF' || name === 'sRGBToLinear') {
+        const v = args[0];
+        return vec4(srgbEOTF(v.rgb), v.a);
+      }
+      if (name === 'mapTexelToLinear' || name === 'linearToOutputTexel') return args[0];
+      if (BUILTIN1.includes(name) || BUILTINN.includes(name)) return TSL[name](...args);
+      throw new Error('glsl2tsl: unknown function ' + name);
+    }
+    function zeroOf(type) {
+      if (type === 'float') return float(0);
+      if (type === 'int') return int(0);
+      if (type === 'bool') return boolNode(false);
+      if (type === 'vec2') return vec2(0);
+      if (type === 'vec3') return vec3(0);
+      if (type === 'vec4') return vec4(0);
+      throw new Error('glsl2tsl: decl type ' + type);
+    }
+    function execStmt(s) {
+      switch (s.k) {
+        case 'empty': return;
+        case 'block': {
+          // No scope pop: TSL If() callbacks run at shader-build time,
+          // after this JS pass, so block-declared names must stay in env
+          // for nested If bodies to resolve. GLSL bodies here do not
+          // reuse a name for two live values across sibling blocks.
+          for (const b of s.body) execStmt(b);
+          return;
+        }
+        case 'decl': {
+          for (const d of s.decls) {
+            const init = d.init ? ev(d.init) : zeroOf(s.type);
+            env.set(d.name, init.toVar ? init.toVar() : init);
+          }
+          return;
+        }
+        case 'expr': ev(s.expr); return;
+        case 'discard': Discard(); return;
+        case 'return': return;
+        case 'if': {
+          const cond = ev(s.cond);
+          if (s.els) {
+            If(cond, () => execStmt(s.then)).Else(() => execStmt(s.els));
+          } else {
+            If(cond, () => execStmt(s.then));
+          }
+          return;
+        }
+        case 'for': {
+          // unroll: init decl, then body+step while cond is a literal-ish
+          // comparison against a constant (field noise loop: o<5)
+          execStmt(s.init);
+          const m = /^(\w+)$/.exec(s.cond.l && s.cond.l.k === 'id' ? s.cond.l.v : '');
+          let n = 0;
+          if (s.cond.k === 'bin' && s.cond.r.k === 'num') n = s.cond.r.v;
+          else throw new Error('glsl2tsl: for loop bound must be constant');
+          for (let i = 0; i < n; i++) { execStmt(s.body); ev(s.step); }
+          return;
+        }
+      }
+      throw new Error('glsl2tsl: stmt ' + s.k);
+    }
+    for (const s of ast) execStmt(s);
+  }
+
+  const astCache = new Map();
+  function compile(src) {
+    if (!astCache.has(src)) astCache.set(src, parse(src));
+    return astCache.get(src);
+  }
+
+  // ---------- material conversion + wrap chain ----------
+  const chains = new WeakMap(); // mat -> {frag:[], vert:[], normal:[]}
+  const CLASSIC_PROPS = ['color', 'map', 'side', 'transparent', 'opacity',
+    'alphaTest', 'vertexColors', 'emissive', 'emissiveIntensity', 'emissiveMap',
+    'specular', 'shininess', 'specularMap', 'roughness', 'metalness',
+    'envMap', 'envMapIntensity', 'combine', 'reflectivity', 'fog', 'depthTest',
+    'depthWrite', 'blending', 'polygonOffset', 'polygonOffsetFactor',
+    'polygonOffsetUnits', 'flatShading', 'normalMap', 'normalScale', 'aoMap',
+    'lightMap', 'bumpMap', 'bumpScale', 'alphaMap', 'visible', 'name',
+    'userData', 'defines', 'extensions', 'customProgramCacheKey',
+    'onBeforeCompile', 'skinning', 'wireframe', 'dithering', 'toneMapped',
+    'premultipliedAlpha', 'alphaToCoverage', 'clipShadows', 'shadowSide',
+    'colorWrite', 'depthFunc', 'stencilWrite'];
+
+  function toNode(mat) {
+    if (mat.isNodeMaterial) return mat;
+    const Cls = mat.isMeshPhongMaterial ? THREE.MeshPhongNodeMaterial
+      : mat.isMeshStandardMaterial ? THREE.MeshStandardNodeMaterial
+      : mat.isMeshBasicMaterial ? THREE.MeshBasicNodeMaterial
+      : THREE.MeshLambertNodeMaterial;
+    const tmp = new Cls();
+    const saved = {};
+    for (const k of Object.keys(mat)) saved[k] = mat[k];
+    for (const k of Object.keys(tmp)) {
+      if (k === 'uuid' || k === 'version' || k === '_listeners') continue;
+      try { mat[k] = tmp[k]; } catch (e) { /* read-only */ }
+    }
+    Object.setPrototypeOf(mat, Cls.prototype);
+    for (const k of CLASSIC_PROPS) if (k in saved) { try { mat[k] = saved[k]; } catch (e) {} }
+    for (const k of Object.keys(saved)) {
+      if (!(k in mat)) { try { mat[k] = saved[k]; } catch (e) {} }
+    }
+    mat.needsUpdate = true;
+    return mat;
+  }
+
+  function cloneMat(mat) {
+    const c = mat.clone();
+    // Material.copy drops custom props + JSON-clones userData; restore both
+    for (const k of Object.keys(mat)) {
+      if (!(k in c) || c[k] === undefined) { try { c[k] = mat[k]; } catch (e) {} }
+    }
+    if (mat.userData) c.userData = Object.assign({}, mat.userData);
+    const ch = chains.get(mat);
+    if (ch) chains.set(c, { frag: ch.frag.slice(), vert: ch.vert.slice(), normal: ch.normal.slice() });
+    return c;
+  }
+
+  function initialDiffuse(mat) {
+    let d = materialColor.rgb;
+    if (mat.map) d = d.mul(texture(mat.map, uv()).rgb);
+    if (mat.vertexColors) d = d.mul(vertexColor.rgb);
+    return d;
+  }
+  function initialAlpha(mat) {
+    let a = materialOpacity;
+    if (mat.map) a = a.mul(texture(mat.map, uv()).a);
+    if (mat.vertexColors) a = a.mul(vertexColor.a);
+    return a;
+  }
+
+  // spec: {name, uniforms:{n:src|{texture:src}|{array:[...]}},
+  //        varyings:{n:()=>node}, frag:'glsl', vert:'glsl', normal:'glsl'}
+  function wrap(mat, spec) {
+    toNode(mat);
+    let ch = chains.get(mat);
+    if (!ch) { ch = { frag: [], vert: [], normal: [] }; chains.set(mat, ch); }
+    const entry = { name: spec.name || '?', uniforms: {}, varyings: spec.varyings || {}, attrs: spec.attrs || {} };
+    for (const [n, src] of Object.entries(spec.uniforms || {})) {
+      if (src && typeof src === 'object' && 'texture' in src) entry.uniforms[n] = { tex: syncTexture(src.texture) };
+      else if (src && typeof src === 'object' && 'array' in src) entry.uniforms[n] = { arr: uniformArray(src.array) };
+      else entry.uniforms[n] = { u: syncUniform(src) };
+    }
+    if (spec.frag) { entry.fragAst = compile(spec.frag); ch.frag.push(entry); }
+    if (spec.vert) { entry.vertAst = compile(spec.vert); ch.vert.push(entry); }
+    if (spec.normal) { entry.normalAst = compile(spec.normal); ch.normal.push(entry); }
+    rebuild(mat, ch);
+    mat.needsUpdate = true;
+    return mat;
+  }
+
+  function entryEnv(entry, env, stage) {
+    if (stage === 'vert') for (const [n, t] of Object.entries(entry.attrs)) env.set(n, attribute(n, t));
+    for (const [n, u] of Object.entries(entry.uniforms)) {
+      if (u.tex) env.set('__tex_' + n, u.tex);
+      else if (u.arr) env.set(n, u.arr);
+      else env.set(n, u.u);
+    }
+    for (const [n, f] of Object.entries(entry.varyings)) {
+      if (!env.has(n)) env.set(n, varying(f()));
+    }
+    return env;
+  }
+
+  function rebuild(mat, ch) {
+    if (ch.frag.length) {
+      mat.colorNode = Fn(() => {
+        const diffuseColor = vec4(initialDiffuse(mat), initialAlpha(mat)).toVar();
+        const env = new Map([
+          ['diffuseColor', diffuseColor],
+          ['vUv', uv()], ['vMapUv', uv()], ['vFabUv', uv()],
+          ['gl_FrontFacing', frontFacing],
+          ['viewMatrix', cameraViewMatrix],
+          ['cameraPosition', cameraPosition],
+        ]);
+        if (mat.map) env.set('__tex_map', texture(mat.map, uv()));
+        for (const entry of ch.frag) execBody(entry.fragAst, entryEnv(entry, new Map(env)));
+        return diffuseColor;
+      })();
+    }
+    if (ch.vert.length) {
+      mat.positionNode = Fn(() => {
+        const transformed = positionLocal.toVar();
+        const env = new Map([
+          ['transformed', transformed],
+          ['position', positionLocal],
+          ['normal', normalLocal],
+          ['objectNormal', normalLocal],
+          ['uv', uv()],
+          ['cameraPosition', cameraPosition],
+          ['modelMatrix', modelWorldMatrix],
+        ]);
+        for (const entry of ch.vert) execBody(entry.vertAst, entryEnv(entry, new Map(env), 'vert'));
+        return transformed;
+      })();
+    }
+    if (ch.normal.length) {
+      mat.normalNode = Fn(() => {
+        const normal = normalView.toVar();
+        const env = new Map([
+          ['normal', normal],
+          ['vUv', uv()], ['vMapUv', uv()],
+          ['viewMatrix', cameraViewMatrix],
+          ['cameraPosition', cameraPosition],
+        ]);
+        for (const entry of ch.normal) execBody(entry.normalAst, entryEnv(entry, new Map(env)));
+        return normal;
+      })();
+    }
+  }
+
+    // varying builders for site transforms
+  const vPos = () => positionLocal;
+  const vPosY = () => positionLocal.y;
+  const vPosX = () => positionLocal.x;
+  const vNormal = () => normalLocal;
+  const vAttr = (n, t) => () => attribute(n, t);
+  const vWorldPos = () => modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz;
+  const vWorldNormal = () => TSL.normalize(mat3(modelWorldMatrix).mul(normalLocal));
+  const vFanPart = () => {
+    const part = attribute('part', 'float');
+    return part.lessThan(0.5).select(attribute('iSkin', 'vec3'),
+      part.lessThan(1.5).select(attribute('iShirt', 'vec3'),
+      part.lessThan(2.5).select(attribute('iPants', 'vec3'),
+      part.lessThan(3.5).select(vec3(0.12), attribute('iHair', 'vec3')))));
+  };
+  // Impostor cards: plain Mesh + InstancedBufferGeometry with iPos/iScale
+  // (positionNode is local-space; InstancedMesh would double-transform).
+  function fanMesh(geo, mat, n) {
+    if (!mat.__imp) return new THREE.InstancedMesh(geo, mat, n);
+    const g = new THREE.InstancedBufferGeometry();
+    g.index = geo.index;
+    for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]);
+    g.instanceCount = 0;
+    g.setAttribute('iPos', new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3));
+    g.setAttribute('iScale', new THREE.InstancedBufferAttribute(new Float32Array(n), 1));
+    const m = new THREE.Mesh(g, mat);
+    m.frustumCulled = false;
+    return m;
+  }
+
+  function quadGeo(sdArray, n) {
+    const base = new THREE.PlaneGeometry(1, 1);
+    const g = new THREE.InstancedBufferGeometry();
+    g.index = base.index;
+    g.setAttribute('position', base.attributes.position);
+    g.setAttribute('uv', base.attributes.uv);
+    g.instanceCount = n;
+    g.setAttribute('sd', new THREE.InstancedBufferAttribute(sdArray, 4));
+    return g;
+  }
+
+  return { wrap, toNode, cloneMat, syncUniform, syncTexture, compile, execBody,
+    srgbOETF, srgbEOTF, dummyTex, vPos, vPosY, vPosX, vNormal, vAttr,
+    vWorldPos, vWorldNormal, vFanPart, fanMesh, quadGeo };
+}
+
+const __q = new URLSearchParams(location.search);
+window.__WEBGPU = __q.has('webgpu') && __q.get('webgpu') !== '0';
+window.__gpuForceWebGL = __q.get('webgpu') === 'gl' || __q.has('forcegl');
+if (window.__WEBGPU) {
+  try {
+    const WG = await import('three/webgpu');
+    const TSL = await import('three/tsl');
+    window.__WG = WG; window.__TSL = TSL;
+    window.__PORTS = makePorts(WG, TSL);
+    window.__TSLH = makeTSLHelper(WG, TSL);
+    window.THREE = {...THREE, ...WG, GLTFLoader, FBXLoader, GLTFExporter, SkeletonUtils};
+    console.log('[webgpu] flag on, forceWebGL=' + window.__gpuForceWebGL);
+  } catch (e) {
+    window.__WEBGPU = false; window.__gpuError = String(e && e.stack || e);
+    console.error('[webgpu] load failed, WebGL fallback', e);
+    window.THREE = {...THREE, GLTFLoader, FBXLoader, GLTFExporter, SkeletonUtils};
+  }
+} else {
+  window.THREE = {...THREE, GLTFLoader, FBXLoader, GLTFExporter, SkeletonUtils};
+}
 window.__r187 = THREE.REVISION;
-console.log('[r187 shim] THREE r'+THREE.REVISION+' ready');
+console.log('[r187 shim] THREE r' + THREE.REVISION + ' ready webgpu=' + !!window.__WEBGPU);
 </script><div id="toast"></div><input type="file" id="fi" hidden>
 <script>
 /* League templates: real-world structures with invented teams, schools, conferences and bowls. Pure data. */
@@ -1784,8 +2718,8 @@ return {get,ready,logo,logoURL,field,kit,cover,actionCover,dims,figure,shade,lum
 const V=(()=>{
 let T,ren,scene,cam,cv,ok=false,bodies=new Map(),mats={},geo=null,ballM,ring,losM,fdM,labels=[],jumbo=null,jKey='',wx=null,lastLine=-1e9,helmets=[null,null],logoTex=[null,null],time=0,detail=2,camMode='std',sun=null,crowd=[],excite=0,ribbon=null,mVC=null,mVCs=null,dims=null,coin=null,lastVd=1,artM=null,artId=-1,flagM=null,spKey='';
 const cp={x:0,y:14,z:30},cl={x:0,y:1,z:0},CAMS={std:1,zoom:.78,wide:1.4},RECVK=['A','B','X','Y','Z','L'];
-function init(canvas){cv=canvas;T=window.THREE;_hv=_hv||new T.Vector3();if(!T)return false;try{ren=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});}catch(e){return false;}
- ren.setPixelRatio(Math.min(window.devicePixelRatio||1,window.PXR||1.5));{const _rr=ren.render.bind(ren);ren.render=(sc,cm)=>{try{if(sc&&sc.traverse)sc.traverse(o=>{if(o.isLight&&!o.userData.__piLit){o.userData.__piLit=1;if(o.isPointLight||o.isSpotLight){const d=o.position.length(),c=o.distance||0;o.intensity*=Math.PI*(c>0?Math.max(0,1-d/c)/Math.pow(Math.max(.01,1-Math.pow(Math.min(1,d/c),4)),2):1);o.decay=0;}else o.intensity*=Math.PI;}});}catch(e){}return _rr(sc,cm);};}ren.outputColorSpace=T.SRGBColorSpace;cam=new T.PerspectiveCamera(50,1,.4,1400);ok=true;resize();loadChar();try{Art.get('../models/tex/asphalt_c.jpg');Art.get('../models/tex/concrete_c.jpg');}catch(e){}return true;}
+function init(canvas){cv=canvas;T=window.THREE;_hv=_hv||new T.Vector3();if(!T)return false;try{if(window.__WEBGPU){ren=new T.WebGPURenderer({canvas,antialias:true,forceWebGL:!!window.__gpuForceWebGL});ren.capabilities={isWebGL2:true,getMaxAnisotropy:()=>{try{return ren.getMaxAnisotropy();}catch(e){return 8;}}};ren.extensions={get:()=>true};window.__gpuReady=ren.init().then(()=>{window.__gpuBackend=ren.backend.isWebGPUBackend?'webgpu':'webgl';console.log('[webgpu] backend '+window.__gpuBackend);}).catch(e=>{window.__gpuError=String(e&&e.stack||e);console.error('[webgpu] init failed',e);});}else ren=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});}catch(e){return false;}
+ ren.setPixelRatio(Math.min(window.devicePixelRatio||1,window.PXR||1.5));{const _rr=ren.render.bind(ren);ren.render=(sc,cm)=>{if(window.__WEBGPU&&!ren.initialized)return;try{if(sc&&sc.traverse)sc.traverse(o=>{if(o.isLight&&!o.userData.__piLit){o.userData.__piLit=1;if(o.isPointLight||o.isSpotLight){const d=o.position.length(),c=o.distance||0;o.intensity*=Math.PI*(c>0?Math.max(0,1-d/c)/Math.pow(Math.max(.01,1-Math.pow(Math.min(1,d/c),4)),2):1);o.decay=0;}else o.intensity*=Math.PI;}});}catch(e){}return _rr(sc,cm);};}ren.outputColorSpace=T.SRGBColorSpace;cam=new T.PerspectiveCamera(50,1,.4,1400);ok=true;resize();loadChar();try{Art.get('../models/tex/asphalt_c.jpg');Art.get('../models/tex/concrete_c.jpg');}catch(e){}return true;}
 function resize(){if(!ok)return;ren.setPixelRatio(Math.min(window.devicePixelRatio||1,window.PXR||1.5));const w=cv.clientWidth||window.innerWidth,h=cv.clientHeight||window.innerHeight;ren.setSize(w,h,false);cam.aspect=w/h;cam.fov=cam.aspect<1?74:50;cam.updateProjectionMatrix();}
 const col=c=>new T.Color(c);const colBg=c=>{const k=new T.Color(c);k.convertSRGBToLinear();return k;};
 function mat(color,o){const k=color+(o?JSON.stringify(o):'');return mats[k]||(mats[k]=new T.MeshLambertMaterial(Object.assign({color:col(color)},o||{})));}
@@ -2157,13 +3091,13 @@ function optChar(o,cell,CK){CK=CK||CELLK;const meshes=[];o.traverse(m=>{if(m.isS
 const KM={};function km(k,f){if(KM[k])return KM[k];const v=f();try{if(v&&typeof v==='object'&&v.isMaterial)v.userData.kmk=k;}catch(e){}return KM[k]=v;}
 /* back plate equipped: the jersey is rolled up above the plate, so the band from the belt to the bottom of the plate shows
    either skin or an undershirt (kit setting), with a darker rolled hem above it */
-function rolledJersey(base,p,t,tone){const K=kitOf(t),us=K.bpu===1?(K.bpuc||'#1b1d21'):tone,hy=(CH.hipY||100),top=hy*(window.ROLLT||1.075),key='JRL'+base.uuid+us+top;return km(key,()=>{const m=base.clone();const c=col(us);
- m.onBeforeCompile=sh=>{sh.vertexShader='varying float vJY;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvJY=position.y;');
+function rolledJersey(base,p,t,tone){const K=kitOf(t),us=K.bpu===1?(K.bpuc||'#1b1d21'):tone,hy=(CH.hipY||100),top=hy*(window.ROLLT||1.075),key='JRL'+base.uuid+us+top;return km(key,()=>{const m=window.__WEBGPU?window.__TSLH.cloneMat(base):base.clone();const c=col(us);
+ if(window.__WEBGPU){window.__TSLH.wrap(m,{name:'rolledJersey',varyings:{vJY:window.__TSLH.vPosY},frag:'if(vJY<'+top.toFixed(2)+'){diffuseColor.rgb=vec3('+[c.r,c.g,c.b].map(x=>x.toFixed(3)).join(',')+');}else if(vJY<'+(top+hy*.035).toFixed(2)+'){diffuseColor.rgb*=0.72;}'});return m;}m.onBeforeCompile=sh=>{sh.vertexShader='varying float vJY;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvJY=position.y;');
   sh.fragmentShader='varying float vJY;\n'+sh.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\nif(vJY<'+top.toFixed(2)+'){diffuseColor.rgb=vec3('+[c.r,c.g,c.b].map(x=>x.toFixed(3)).join(',')+');}else if(vJY<'+(top+hy*.035).toFixed(2)+'){diffuseColor.rgb*=0.72;}');};
  m.customProgramCacheKey=()=>key;return m;});}
 /* pro style socks: white on the lower leg, team colour on the upper calf, with a thin second-colour band at the join */
 function proSock(t){const lo='#f4f4f4',up=Art.lum(t.c1)>.85?t.c2:t.c1,bd=t.c2===up?(t.c3||'#f4f4f4'):t.c2,hy=CH.hipY||100,y1=hy*(window.SOCKY||.33),key='PSOCK'+up+bd+y1;return km(key,()=>{const m=new T.MeshLambertMaterial({skinning:true,side:T.DoubleSide});const a=col(lo),b=col(up),c=col(bd),v3=q=>'vec3('+[q.r,q.g,q.b].map(z=>z.toFixed(3)).join(',')+')';
- m.onBeforeCompile=sh=>{sh.vertexShader='varying float vSY;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvSY=position.y;');sh.fragmentShader='varying float vSY;\n'+sh.fragmentShader.replace('vec4 diffuseColor = vec4( diffuse, opacity );','vec4 diffuseColor = vec4( vSY<'+y1.toFixed(2)+'?'+v3(a)+':(vSY<'+(y1+hy*.03).toFixed(2)+'?'+v3(c)+':'+v3(b)+'), opacity );');};m.customProgramCacheKey=()=>key;return m;});}
+ if(window.__WEBGPU){window.__TSLH.wrap(m,{name:'proSock',varyings:{vSY:window.__TSLH.vPosY},frag:'diffuseColor.rgb=vSY<'+y1.toFixed(2)+'?'+v3(a)+':(vSY<'+(y1+hy*.03).toFixed(2)+'?'+v3(c)+':'+v3(b)+');'});return m;}m.onBeforeCompile=sh=>{sh.vertexShader='varying float vSY;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvSY=position.y;');sh.fragmentShader='varying float vSY;\n'+sh.fragmentShader.replace('vec4 diffuseColor = vec4( diffuse, opacity );','vec4 diffuseColor = vec4( vSY<'+y1.toFixed(2)+'?'+v3(a)+':(vSY<'+(y1+hy*.03).toFixed(2)+'?'+v3(c)+':'+v3(b)+'), opacity );');};m.customProgramCacheKey=()=>key;return m;});}
 /* T18-LEGS: the jagged knee and sock edges came from triangle-by-triangle material groups. In this build every lower-leg group
    (skin, pants, knee pad, brace, socks) is coloured from one smooth per-vertex value instead - aLeg, the height along the leg
    from ankle (0) to knee (1), measured on each player's own bind pose - so the pant hem, the knee brace and the sock tops are
@@ -2200,7 +3134,7 @@ function kitLegWrap(ms,t,kb,p,home){if(window.NOLW)return ms;const g=(p&&p.g)||{
  const PM=pantsMat(t),SKN=ms[0];
  return ms.map((m,i)=>{const body=![1,3,4,5,7,10,14].includes(i),isA=body,isL=body,isG=(i===7&&G.glL!==3)||(i===14&&G.glR!==3),isS=i===5;if(!(body||isG||isS)||!m||m.visible===false||!m.isMaterial)return m;
   /* every body group starts from the skin (pants keep their own texture); sleeves, wristbands, tape, pants, braces and socks are painted as bands */const base=body&&m!==PM?SKN:m,np=m===PM?0:1,key='LW'+base.uuid+'|'+np+'|'+sk+'|'+(t.pants||'')+'|'+kb+ph+kbu+'|'+stL+stR+'|'+JSON.stringify([SL,WB,G.slL,G.slR,G.glL,G.glR,t.c1,t.c2,c3,K.hst,STC,g.ttL,g.ttR,K.ttc,K.dttL,K.dttR,K.dsl,K.dsln,K.gls,K.gca,K.gcb,K.glc,K.shc,K.slc,K.kbc,t.away,home?1:0,isG?i:0,isS])/* T47: key must name every baked colour */;
-  return km(key,()=>{const c=base.clone();if(base.defines)c.defines=Object.assign({},base.defines);const prev=base.onBeforeCompile,pk=base.customProgramCacheKey;
+  return km(key,()=>{const c=window.__WEBGPU?window.__TSLH.cloneMat(base):base.clone();if(base.defines)c.defines=Object.assign({},base.defines);const prev=base.onBeforeCompile,pk=base.customProgramCacheKey;
    let body='';
    if(isL||isS)body+='if(vLeg>.5){float lt=vLeg-1.;vec3 cc=diffuseColor.rgb;'+(isS?(()=>{let o='if(lt<-.285)cc='+v3(t.c2)+';else if(lt>-.045)cc='+v3(c3)+';';for(const [pp,ww,ci] of STL){const ctr=-.165+pp*.24,hw=Math.max(.008,ww*.12);o+='if(lt>'+(ctr-hw).toFixed(3)+'&&lt<'+(ctr+hw).toFixed(3)+')cc='+v3(STC[ci]||STC[0])+';';}return o;})()/* T46: cleats carry the same stripe combination as the gloves */:
      ('float st=(vLX*'+(CH.legSx||1).toFixed(1)+'>0.)?'+stL.toFixed(2)+':'+stR.toFixed(2)+';if(lt>'+hem.toFixed(2)+'){'+(np?'cc='+v3(pc)+';':'')+'}else if(lt<st||'+(np||ph?'false':'true')+'){cc='+v3(sk)+';if(lt>st-.04&&lt<st)cc*=.82;}else if('+(np?'false':'true')+'){/* T20: pants stopped above the knee - the old pants leg below the hem becomes the leg (the body has no leg under the pants) */cc='+sv3(Art.SKIN[(p&&p.sk)||0]||'#c28974')+'*.92;}else{/* T20: bare skin between a short sock and the pants (and the knee when the pants stop above it); the model\'s compression shorts are painted over with the skin tone */'+(np?'float lm_=dot(cc,vec3(.3,.59,.11));cc=mix('+sv3(Art.SKIN[(p&&p.sk)||0]||'#c28974')+'*.92,cc,smoothstep(.16,.32,lm_));':'')+'}'+
@@ -2210,7 +3144,7 @@ function kitLegWrap(ms,t,kb,p,home){if(window.NOLW)return ms;const g=(p&&p.g)||{
      (np?'':'if(!gl_FrontFacing)cc='+v3(pc)+'*.62;/* T20: the inside of the pants leg reads as the hem, not a dark gap */')+'diffuseColor.rgb=cc;}';
    if(isA)body+='if(abs(vArm)>.5){float s=abs(vArm)-1.;vec3 cc=diffuseColor.rgb;if(vArm>0.){'+armG(0)+'}else{'+armG(1)+'}diffuseColor.rgb=cc;}';
    if(isG)body+='if(abs(vArm)>.5){float s=abs(vArm)-1.;vec3 cc=diffuseColor.rgb;'+glG(i===7?G.glL:G.glR)+'diffuseColor.rgb=cc*(.75+.25*diffuseColor.rgb/max(vec3(.001),diffuseColor.rgb));}';
-   c.onBeforeCompile=(sh,r)=>{if(prev&&prev!==T.Material.prototype.onBeforeCompile)prev.call(c,sh,r);sh.vertexShader='attribute float aLeg;attribute float aArm;varying float vLeg;varying float vArm;varying vec3 vGN;varying float vLX;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvLeg=aLeg;vArm=aArm;vGN=normal;vLX=position.x-'+(CH.legMx||0).toFixed(3)+';');
+   if(window.__WEBGPU){window.__TSLH.wrap(c,{name:'kitLegWrap',varyings:{vLeg:window.__TSLH.vAttr('aLeg','float'),vArm:window.__TSLH.vAttr('aArm','float'),vGN:window.__TSLH.vNormal,vLX:()=>window.__TSL.positionLocal.x.sub((CH.legMx||0))},frag:body});return c;}c.onBeforeCompile=(sh,r)=>{if(prev&&prev!==T.Material.prototype.onBeforeCompile)prev.call(c,sh,r);sh.vertexShader='attribute float aLeg;attribute float aArm;varying float vLeg;varying float vArm;varying vec3 vGN;varying float vLX;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvLeg=aLeg;vArm=aArm;vGN=normal;vLX=position.x-'+(CH.legMx||0).toFixed(3)+';');
     sh.fragmentShader='varying float vLeg;varying float vArm;varying vec3 vGN;varying float vLX;\n'+sh.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\n'+body);};
    c.customProgramCacheKey=()=>(pk&&pk!==T.Material.prototype.customProgramCacheKey?pk.call(base):base.type)+'|lw'+key;/* T47r4: FULL key — length+tail collided across teams (stale glove/cleat/sock colours) */return c;});});}
 
@@ -2355,7 +3289,7 @@ const RSTY={pro:{per:.052,sl:1,pocket:1,pants:'#15171b',pst:1},cfl:{per:.068,sl:
 function refAxes(sm){if(CH.armAx)return CH.armAx;const bones=sm.skeleton.bones,inv=sm.skeleton.boneInverses,P=n=>{const i=bones.findIndex(b=>b.name==='mixamorig'+n);return i<0?null:new T.Vector3().setFromMatrixPosition(new T.Matrix4().copy(inv[i]).invert());};
  const aL=P('LeftArm'),hL=P('LeftHand'),aR=P('RightArm'),hR=P('RightHand');if(!aL||!hL||!aR||!hR)return null;return CH.armAx={aL,dL:hL.clone().sub(aL).normalize(),aR,dR:hR.clone().sub(aR).normalize(),cx:(aL.x+aR.x)/2};}
 function refStripeMat(mode,n){return km('RSM'+mode+n,()=>{const m=new T.MeshLambertMaterial({skinning:true,side:T.DoubleSide}),U=CH.armAx||{aL:new T.Vector3(),dL:new T.Vector3(1,0,0),aR:new T.Vector3(),dR:new T.Vector3(-1,0,0),cx:0};
- m.onBeforeCompile=sh=>{Object.assign(sh.uniforms,{uAL:{value:U.aL},uDL:{value:U.dL},uAR:{value:U.aR},uDR:{value:U.dR},uCx:{value:U.cx},uN:{value:n}});
+ if(window.__WEBGPU){const f=mode==='arm'?'vec3 p=vBP;bool lf=(p.x-uCx)*(uAL.x-uCx)>0.;vec3 A=lf?uAL:uAR;vec3 d=lf?uDL:uDR;vec3 q=p-A;vec3 pr=q-dot(q,d)*d;vec3 u=normalize(cross(d,vec3(0.,0.,1.)));vec3 w=cross(d,u);float s=step(0.,sin(atan(dot(pr,u),dot(pr,w))*uN));':'float s=1.-step(.62,fract(vBP.y/uN));';window.__TSLH.wrap(m,{name:'refStripe',uniforms:{uAL:{value:U.aL},uDL:{value:U.dL},uAR:{value:U.aR},uDR:{value:U.dR},uCx:{value:U.cx},uN:{value:n}},varyings:{vBP:window.__TSLH.vPos},frag:'{'+f+'diffuseColor.rgb=mix(vec3(.075,.08,.09),vec3(.95),s);}'});return m;}m.onBeforeCompile=sh=>{Object.assign(sh.uniforms,{uAL:{value:U.aL},uDL:{value:U.dL},uAR:{value:U.aR},uDR:{value:U.dR},uCx:{value:U.cx},uN:{value:n}});
   sh.vertexShader='varying vec3 vBP;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvBP=position;');
   const f=mode==='arm'?'vec3 p=vBP;bool lf=(p.x-uCx)*(uAL.x-uCx)>0.;vec3 A=lf?uAL:uAR;vec3 d=lf?uDL:uDR;vec3 q=p-A;vec3 pr=q-dot(q,d)*d;vec3 u=normalize(cross(d,vec3(0.,0.,1.)));vec3 w=cross(d,u);float s=step(0.,sin(atan(dot(pr,u),dot(pr,w))*uN));'
    :'float s=1.-step(.62,fract(vBP.y/uN));';
@@ -2369,15 +3303,15 @@ function refLegGLSL(){const a=refLegAx();if(!a)return null;const v=q=>'vec3('+q.
  return '{vec3 KL='+v(a.kL)+',AL='+v(a.aL)+',KR='+v(a.kR)+',AR='+v(a.aR)+';bool lf=abs(transformed.x-KL.x)<abs(transformed.x-KR.x);vec3 K=lf?KL:KR,A=lf?AL:AR;float t=(K.y-transformed.y)/max(.001,K.y-A.y);'+
   'if(t>-.2&&t<1.08){vec3 c=mix(K,A,clamp(t,0.,1.));vec2 d=transformed.xz-c.xz;float r=length(d);float w=smoothstep(-.2,.15,t)*(1.-smoothstep(1.,1.08,t));float R='+a.R.toFixed(3)+';if(r>1e-4&&r<R)transformed.xz=c.xz+d/r*mix(r,R,w);}}';}
 function refLegWrapAll(ms,S){if(S.hoop||!refLegAx())return ms;const a=CH.legAx,cx=CH.armAx?CH.armAx.cx:0,ky=Math.max(a.kL.y,a.kR.y),ay=Math.max(a.aL.y,a.aR.y);
- return ms.map(m=>{if(!m||m.visible===false||!m.isMaterial)return m;return km('RW'+m.uuid,()=>{const c=m.clone();const prev=m.onBeforeCompile,pk=m.customProgramCacheKey;
-  c.onBeforeCompile=(sh,r)=>{if(prev&&prev!==T.Material.prototype.onBeforeCompile)prev.call(c,sh,r);sh.vertexShader='varying vec3 vLN;varying vec3 vLP;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvLN=normal;vLP=position;'+refLegGLSL());
+ return ms.map(m=>{if(!m||m.visible===false||!m.isMaterial)return m;return km('RW'+m.uuid,()=>{const c=window.__WEBGPU?window.__TSLH.cloneMat(m):m.clone();const prev=m.onBeforeCompile,pk=m.customProgramCacheKey;
+  if(window.__WEBGPU){window.__TSLH.wrap(c,{name:'refLegWrap',varyings:{vLN:window.__TSLH.vNormal,vLP:window.__TSLH.vPos},vert:refLegGLSL()||undefined,frag:S.pst?'if(vLP.y<'+ky.toFixed(2)+'&&vLP.y>'+(ay+1).toFixed(2)+'&&dot(diffuseColor.rgb,vec3(.33))<.2&&dot(normalize(vLN),vec3(sign(vLP.x-('+cx.toFixed(2)+')),0.,0.))>'+(window.RPS||.985)+')diffuseColor.rgb=vec3(.95);':undefined});return c;}c.onBeforeCompile=(sh,r)=>{if(prev&&prev!==T.Material.prototype.onBeforeCompile)prev.call(c,sh,r);sh.vertexShader='varying vec3 vLN;varying vec3 vLP;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvLN=normal;vLP=position;'+refLegGLSL());
    if(S.pst)sh.fragmentShader='varying vec3 vLN;varying vec3 vLP;\n'+sh.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\nif(vLP.y<'+ky.toFixed(2)+'&&vLP.y>'+(ay+1).toFixed(2)+'&&dot(diffuseColor.rgb,vec3(.33))<.2&&dot(normalize(vLN),vec3(sign(vLP.x-('+cx.toFixed(2)+')),0.,0.))>'+(window.RPS||.985)+')diffuseColor.rgb=vec3(.95);');};
   c.customProgramCacheKey=()=>(pk&&pk!==T.Material.prototype.customProgramCacheKey?pk.call(m):m.type)+'|rw'+m.uuid.slice(0,4);return c;});});}
-function refPantsMat(rs){const S=RSTY[rs]||RSTY.pro;return km('RP'+rs,()=>{const m=new T.MeshLambertMaterial({color:col(S.pants),skinning:true,side:T.DoubleSide});if(S.pst){const cx=CH.armAx?CH.armAx.cx:0;m.onBeforeCompile=sh=>{const LG=refLegGLSL()||'';sh.vertexShader='varying vec3 vBN;varying float vBX;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvBN=normal;vBX=position.x;'+LG);sh.fragmentShader='varying vec3 vBN;varying float vBX;\n'+sh.fragmentShader.replace('vec4 diffuseColor = vec4( diffuse, opacity );','vec4 diffuseColor = vec4( diffuse, opacity );if(dot(normalize(vBN),vec3(sign(vBX-('+cx.toFixed(2)+')),0.,0.))>'+(window.RPS||.988)+')diffuseColor.rgb=vec3(.95);');};m.customProgramCacheKey=()=>'RPS'+rs;}return m;});}
+function refPantsMat(rs){const S=RSTY[rs]||RSTY.pro;return km('RP'+rs,()=>{const m=new T.MeshLambertMaterial({color:col(S.pants),skinning:true,side:T.DoubleSide});if(S.pst){const cx=CH.armAx?CH.armAx.cx:0;if(window.__WEBGPU){window.__TSLH.wrap(m,{name:'refPants',varyings:{vBN:window.__TSLH.vNormal,vBX:window.__TSLH.vPosX},vert:refLegGLSL()||undefined,frag:'if(dot(normalize(vBN),vec3(sign(vBX-('+cx.toFixed(2)+')),0.,0.))>'+(window.RPS||.988)+')diffuseColor.rgb=vec3(.95);'});return m;}m.onBeforeCompile=sh=>{const LG=refLegGLSL()||'';sh.vertexShader='varying vec3 vBN;varying float vBX;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvBN=normal;vBX=position.x;'+LG);sh.fragmentShader='varying vec3 vBN;varying float vBX;\n'+sh.fragmentShader.replace('vec4 diffuseColor = vec4( diffuse, opacity );','vec4 diffuseColor = vec4( diffuse, opacity );if(dot(normalize(vBN),vec3(sign(vBX-('+cx.toFixed(2)+')),0.,0.))>'+(window.RPS||.988)+')diffuseColor.rgb=vec3(.95);');};m.customProgramCacheKey=()=>'RPS'+rs;}return m;});}
 function refMats(p){const rs=p.rs||'pro',S=RSTY[rs]||RSTY.pro,tone=Art.SKIN[(p.id||0)%5],L=c=>km('L'+c,()=>new T.MeshLambertMaterial({color:col(c),skinning:true,side:T.DoubleSide})),K='#15171b',hd=km('hide',()=>{const m=new T.MeshBasicMaterial({skinning:true});m.visible=false;return m;});
  const skin=km('S'+tone+(CH.texV||0),()=>{const m=new T.MeshLambertMaterial({skinning:true});if(CH.tex){m.map=CH.tex;const a=col(tone),b=col('#c28974');m.color.setRGB(Math.min(1.5,a.r/b.r),Math.min(1.5,a.g/b.g),Math.min(1.5,a.b/b.b));}else m.color=col(tone);return m;});
  const shirt=km('refshirt'+rs,()=>{const c=document.createElement('canvas');c.width=256;c.height=8;const x=c.getContext('2d'),pr=Math.max(8,Math.round(256*S.per*2.2));x.fillStyle='#f4f4f4';x.fillRect(0,0,256,8);x.fillStyle='#111';for(let i=0;i<256;i+=pr)x.fillRect(i,0,pr/2,8);const t2=tex(c);t2.wrapS=t2.wrapT=T.RepeatWrapping;return new T.MeshLambertMaterial({map:t2,skinning:true,side:T.DoubleSide});});
- const skin0=skin,legC=S.hoop?'#f2f2f2':'#15171b',skinR=CH.hipY?km('SR'+tone+rs+(CH.texV||0),()=>{const m=skin0.clone();const ky=CH.hipY*(window.RKY||.62);const cx=CH.armAx?CH.armAx.cx:0,pst=!!S.pst;m.onBeforeCompile=sh=>{const LG=S.hoop?'':(refLegGLSL()||'');sh.vertexShader='varying float vBY;varying vec3 vBN;varying float vBX;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvBY=position.y;vBN=normal;vBX=position.x;'+LG);sh.fragmentShader='varying float vBY;varying vec3 vBN;varying float vBX;\n'+sh.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\nif(vBY<'+ky.toFixed(2)+'){diffuseColor.rgb=vec3('+[...col(legC).toArray()].map(q=>q.toFixed(3)).join(',')+');'+(pst?'if(dot(normalize(vBN),vec3(sign(vBX-('+cx.toFixed(2)+')),0.,0.))>'+(window.RPS||.988)+')diffuseColor.rgb=vec3(.95);':'')+'}');};m.customProgramCacheKey=()=>'SR'+rs+ky;return m;}):skin;
+ const skin0=skin,legC=S.hoop?'#f2f2f2':'#15171b',skinR=CH.hipY?km('SR'+tone+rs+(CH.texV||0),()=>{const m=window.__WEBGPU?window.__TSLH.cloneMat(skin0):skin0.clone();const ky=CH.hipY*(window.RKY||.62);const cx=CH.armAx?CH.armAx.cx:0,pst=!!S.pst;if(window.__WEBGPU){window.__TSLH.wrap(m,{name:'refSkin',varyings:{vBY:window.__TSLH.vPosY,vBN:window.__TSLH.vNormal,vBX:window.__TSLH.vPosX},vert:S.hoop?undefined:(refLegGLSL()||undefined),frag:'if(vBY<'+ky.toFixed(2)+'){diffuseColor.rgb=vec3('+[...col(legC).toArray()].map(q=>q.toFixed(3)).join(',')+');'+(pst?'if(dot(normalize(vBN),vec3(sign(vBX-('+cx.toFixed(2)+')),0.,0.))>'+(window.RPS||.988)+')diffuseColor.rgb=vec3(.95);':'')+'}'});return m;}m.onBeforeCompile=sh=>{const LG=S.hoop?'':(refLegGLSL()||'');sh.vertexShader='varying float vBY;varying vec3 vBN;varying float vBX;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvBY=position.y;vBN=normal;vBX=position.x;'+LG);sh.fragmentShader='varying float vBY;varying vec3 vBN;varying float vBX;\n'+sh.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\nif(vBY<'+ky.toFixed(2)+'){diffuseColor.rgb=vec3('+[...col(legC).toArray()].map(q=>q.toFixed(3)).join(',')+');'+(pst?'if(dot(normalize(vBN),vec3(sign(vBX-('+cx.toFixed(2)+')),0.,0.))>'+(window.RPS||.988)+')diffuseColor.rgb=vec3(.95);':'')+'}');};m.customProgramCacheKey=()=>'SR'+rs+ky;return m;}):skin;
  const pm=refPantsMat(rs),arm=S.sl?refStripeMat('arm',rs==='col'?6:4):skin,sock=S.hoop?refStripeMat('hoop',4.2):S.pants===K?L(K):L('#f4f4f4');
  const lower=S.hoop?sock:pm;
  return refLegWrapAll([skinR,CH.jim?jerseyMat(p,REF,true,true):shirt,pm,hd,hd,L(K),S.hoop?sock:L(K),skin,arm,arm,skin,arm,arm,arm,skin,arm,lower===pm?pm:L('#f2f2f2'),S.hoop?L('#f2f2f2'):pm,lower===pm?pm:L('#f2f2f2'),arm,arm,arm,arm,S.hoop?sock:L(K),S.hoop?sock:L(K),S.hoop?sock:L(K)],S);}
@@ -2439,7 +3373,16 @@ const P2={st:0};function loadP2(){if(P2.st)return;P2.st=1;const go=()=>{try{cons
 function bodyModel(p){if(!window.ENABLEP2)return 1;/* T18: model B parked until the animation build is done */if(window.FORCEP)return window.FORCEP;const v=p&&p.g&&p.g.mdl!=null?+p.g.mdl:-1;if(v===1||v===2)return v;return ((((p&&p.id)|0)*2654435761)>>>0)%3===0?2:1;}
 function p2Mat(p,t,home){const g=p.g||{},jer=home?t.c1:t.away,pc=t.pants||'#f1f1f1',K=kitOf(t),sock=K.sokc||(Art.lum(t.c1)>.85?t.c2:t.c1),gl=g.gl===1?(K.glc||t.c2):g.gl===2?'#141518':'#f4f4f4',tone=col(Art.SKIN[p.sk||0]);
  const key='P2M'+[jer,pc,sock,gl,p.sk|0].join('|');return km(key,()=>{const m=new T.MeshLambertMaterial({map:P2.tex,skinning:true});const v3=c=>{const q=col(c);return 'vec3('+[q.r,q.g,q.b].map(z=>z.toFixed(3)).join(',')+')';};
-  m.onBeforeCompile=sh=>{sh.vertexShader='attribute float aPart;varying float vPart;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvPart=aPart;');
+  if(window.__WEBGPU){window.__TSLH.wrap(m,{name:'p2Mat',varyings:{vPart:window.__TSLH.vAttr('aPart','float')},frag:'{vec3 c=sRGBTransferOETF(vec4(diffuseColor.rgb,1.)).rgb;float l=dot(c,vec3(.3,.59,.11)),mx=max(c.r,max(c.g,c.b)),mn=min(c.r,min(c.g,c.b)),sat=mx>0.?(mx-mn)/mx:0.;'+
+    'bool skin=c.r>c.b*1.1&&c.r>=c.g*.98&&l>.1&&l<.5&&sat>.1;bool light=l>.36&&sat<.18;int pt=int(vPart+.5);vec3 o=c;'+
+    'float sh=clamp(l/.105,.7,1.45);if(light)sh=clamp(.8+(l-.65)*.6,.7,1.08);'+
+    'if(skin){o='+v3('#'+tone.getHexString())+'*clamp(l/.19,.85,1.45)*1.25;}'+
+    'else if(pt==3){discard;}'+
+    'else if(pt==1||pt==6){o='+v3(jer)+'*clamp(sh,.93,1.1);if(pt==6&&light)o=vec3(.94)*sh;}'+
+    'else if(pt==2){o='+v3(pc)+'*sh;}'+
+    'else if(pt==4){if(light)o='+v3(sock)+'*sh;}'+
+    'else if(pt==5){if(light)o='+v3(gl)+'*sh;}'+
+    'diffuseColor.rgb=sRGBTransferEOTF(vec4(clamp(o,0.,1.),1.)).rgb;}'});return addFabric(m,'cotton',36,{v:((p.id|0)%97)/97,k:({OL:1.35,DL:1.35,LB:1.15,RB:1.15,QB:.55,K:.3,P:.3}[p.pos]||1)*.25});}m.onBeforeCompile=sh=>{sh.vertexShader='attribute float aPart;varying float vPart;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvPart=aPart;');
    sh.fragmentShader='varying float vPart;\n'+sh.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\n{vec3 c=sRGBTransferOETF(vec4(diffuseColor.rgb,1.)).rgb;float l=dot(c,vec3(.3,.59,.11)),mx=max(c.r,max(c.g,c.b)),mn=min(c.r,min(c.g,c.b)),sat=mx>0.?(mx-mn)/mx:0.;'+
     'bool skin=c.r>c.b*1.1&&c.r>=c.g*.98&&l>.1&&l<.5&&sat>.1;bool light=l>.36&&sat<.18;int pt=int(vPart+.5);vec3 o=c;'+
     'float sh=clamp(l/.105,.7,1.45);if(light)sh=clamp(.8+(l-.65)*.6,.7,1.08);'+
@@ -2806,7 +3749,7 @@ function actionShot(c2,H,A,star){if(!ok||!CH.ready||!mocap)return false;const w=
    ACES filmic tone mapping, exposure, colour grade (contrast, saturation, warm/cool balance), vignette, sRGB, dither.
    Graphics Low skips it; Medium uses bloom + tone; High adds wider bloom. LOOK holds the per-scene grade. */
 const LOOK={exp:1.45,bloom:.28,thr:.9,sat:1.0,con:1.0,warm:0,vig:.3};let PP=null,ppOn=!location.search.includes('pp=0');window.__LOOK=LOOK;window.__setPP=v=>ppOn=v;window.__PP=()=>PP;
-function ppMake(){const isW2=ren.capabilities.isWebGL2,ext=ren.extensions,hf=isW2&&(ext.get('EXT_color_buffer_float')||ext.get('EXT_color_buffer_half_float')),type=hf?T.HalfFloatType:T.UnsignedByteType;
+function ppMake(){if(window.__WEBGPU){const o={minFilter:T.LinearFilter,magFilter:T.LinearFilter,format:T.RGBAFormat,type:T.HalfFloatType,depthBuffer:true,stencilBuffer:true};const rt=new T.RenderTarget(4,4,Object.assign({},o,{samples:4}));const ob=Object.assign({},o,{depthBuffer:false,stencilBuffer:false});const bA=new T.RenderTarget(4,4,ob),bB=new T.RenderTarget(4,4,ob);const qs=new T.Scene(),qc=new T.OrthographicCamera(-1,1,1,-1,0,1),q=new T.Mesh(new T.PlaneGeometry(2,2),null);q.frustumCulled=false;qs.add(q);const P=window.__PORTS,shim=pass=>{const u={};for(const k in pass.uniforms)u[k]=pass.uniforms[k];for(const tn in pass.texNodes){const nodes=[].concat(pass.texNodes[tn]);Object.defineProperty(u,tn,{enumerable:true,get:()=>({get value(){return nodes[0].value;},set value(v){for(const nd of nodes)nd.value=v;}})});}pass.material.uniforms=u;return pass.material;};PP={rt,bA,bB,qs,qc,q,bright:shim(P.brightPass(rt.texture)),blur:shim(P.blurPass(bA.texture)),fin:shim(P.finalPass(rt.texture,bA.texture)),w:0,h:0,hf:true};return;}const isW2=ren.capabilities.isWebGL2,ext=ren.extensions,hf=isW2&&(ext.get('EXT_color_buffer_float')||ext.get('EXT_color_buffer_half_float')),type=hf?T.HalfFloatType:T.UnsignedByteType;
  const o={minFilter:T.LinearFilter,magFilter:T.LinearFilter,format:T.RGBAFormat,type,depthBuffer:true,stencilBuffer:true};/* T20: a stencil attachment makes three allocate a 24-bit depth buffer (16-bit made the field and the ground planes under it z-fight into thin lines from high cameras) */
  const rt=isW2?new T.WebGLRenderTarget(4,4,{...o,samples:4}):new T.WebGLRenderTarget(4,4,o);if(rt.samples!==undefined)rt.samples=4;
  const ob=Object.assign({},o,{depthBuffer:false,stencilBuffer:false});const bA=new T.WebGLRenderTarget(4,4,ob),bB=new T.WebGLRenderTarget(4,4,ob);
@@ -2846,7 +3789,7 @@ function fieldMat(map,surf,fw,fl,wx){const snowy=wx==='snow',wet=wx==='rain',kin
  const m=new T.MeshPhongMaterial({map,shininess:wet?40:surf==='turf'?14:6,specular:col(wet?'#3a3f44':surf==='turf'?'#1a1d1a':'#0d0e0c')});if(!kind||detail<1)return m;
  const D=detailTex(kind),tile=kind==='turf'?2.2:kind==='dirt'?3.5:kind==='snow'?4:2.8;
  /* T17-WEAR: worn dirt between the hashes on natural grass (light in fine weather, real mud in the rain) */const wear=kind==='grass'?(wet?.85:.28):0,MUD=wear?(()=>{const t=new T.TextureLoader().load('../models/tex/'+(wet?'mud':'dirt')+'_c.jpg');t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;return t;})():null;
- m.onBeforeCompile=sh=>{m.userData.sh=sh;m.userData.U.uWear=null;const UW={value:MUD?(wet?.32:wear):0};m.userData.U.uWear=UW;Object.assign(sh.uniforms,{tD:{value:D.d},tN:{value:D.n},uOn:D.on,uRep:{value:new T.Vector2(fw/tile,fl/tile)},uK:{value:kind==='dirt'?.8:kind==='snow'?.5:.7},uNS:{value:kind==='turf'?.9:kind==='snow'?.8:1.25},tM:{value:MUD},uWear:UW,uWet:{value:wet?1:0},uHW:{value:(fieldMat.hash||6.16)/fw},uGL:{value:fieldMat.gl||.12},uFL:{value:fl}});
+ if(window.__WEBGPU){m.userData.U=m.userData.U||{};const UW={value:MUD?(wet?.32:wear):0};m.userData.U.uWear=UW;window.__TSLH.wrap(m,{name:'fieldMat',uniforms:{tD:{texture:{value:D.d}},tN:{texture:{value:D.n}},uOn:D.on,uRep:{value:new T.Vector2(fw/tile,fl/tile)},uK:{value:kind==='dirt'?.8:kind==='snow'?.5:.7},uNS:{value:kind==='turf'?.9:kind==='snow'?.8:1.25},tM:{texture:{value:MUD}},uWear:UW,uWet:{value:wet?1:0},uHW:{value:(fieldMat.hash||6.16)/fw},uGL:{value:fieldMat.gl||.12},uFL:{value:fl}},frag:(window.FDBG&1)?undefined:'if(uOn>.5){vec2 u1=vMapUv*uRep,u2=vec2(vMapUv.y,vMapUv.x)*uRep*.26+.37;float d=texture2D(tD,u1).r*2.,d2=texture2D(tD,u2).r*2.,dd=mix(d,d2,.35);float lum=dot(diffuseColor.rgb,vec3(.3,.59,.11));float k=mix(uK,uK*.3,smoothstep(.45,.8,lum));k*=.2+.8*(1.-smoothstep(.06,.3,length(fwidth(u1))));diffuseColor.rgb*=mix(1.,dd,k);\nif(uWear>0.){float inF=smoothstep(uGL-.01,uGL+.03,vMapUv.y)*(1.-smoothstep(1.-uGL-.03,1.-uGL+.01,vMapUv.y));float cx=abs(vMapUv.x-.5);float band=1.-smoothstep(uHW*.4,uHW*2.6,cx);vec2 q=vec2(vMapUv.x*uRep.x,vMapUv.y*uRep.y)*.35;float nz=0.,am=.5;for(int o=0;o<5;o++){vec2 i_=floor(q),f_=fract(q);f_=f_*f_*(3.-2.*f_);float a_=fract(sin(dot(i_,vec2(127.1,311.7)))*43758.5),b_=fract(sin(dot(i_+vec2(1,0),vec2(127.1,311.7)))*43758.5),c_=fract(sin(dot(i_+vec2(0,1),vec2(127.1,311.7)))*43758.5),d_=fract(sin(dot(i_+vec2(1,1),vec2(127.1,311.7)))*43758.5);nz+=am*mix(mix(a_,b_,f_.x),mix(c_,d_,f_.x),f_.y);q*=2.03;am*=.5;}nz/=.97;\nfloat lanes=.75+.25*(1.-abs(vMapUv.y-.5)*1.7);float sc=nz*.85+band*lanes*.3*uWear;float thr=mix(.78,.42,uWear);float m=smoothstep(thr,thr+.22,sc)*inF;\nvec3 mc=texture2D(tM,vMapUv*uRep*.8).rgb;float paint=smoothstep(.55,.8,lum);vec3 wm=mix(diffuseColor.rgb*.55,vec3(.2,.14,.085)*(.6+1.*dot(mc,vec3(.33))),.55+.35*m);vec3 dm=mix(diffuseColor.rgb,mc*.9,.8);\ndiffuseColor.rgb=mix(diffuseColor.rgb,uWet>.5?wm:dm,m*(1.-paint*.6)*min(1.,.35+uWear));}\nif(uWet>.5)diffuseColor.rgb*=.82;}',normal:(window.FDBG&2)?undefined:'if(uOn>.5){vec2 u1=vMapUv*uRep,u2=vec2(vMapUv.y,vMapUv.x)*uRep*.26+.37;vec3 n1=texture2D(tN,u1).xyz*2.-1.,n2=texture2D(tN,u2).xyz*2.-1.;float fdN=1.-smoothstep(.05,.25,length(fwidth(u1)));vec3 nt=normalize(vec3((n1.xy+n2.yx*.5)*uNS*fdN,1.));vec3 tV=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz),bV=normalize((viewMatrix*vec4(0.,0.,-1.,0.)).xyz),nV=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz);normal=normalize(tV*nt.x+bV*nt.y+nV*nt.z);}'});}else m.onBeforeCompile=sh=>{m.userData.sh=sh;m.userData.U.uWear=null;const UW={value:MUD?(wet?.32:wear):0};m.userData.U.uWear=UW;Object.assign(sh.uniforms,{tD:{value:D.d},tN:{value:D.n},uOn:D.on,uRep:{value:new T.Vector2(fw/tile,fl/tile)},uK:{value:kind==='dirt'?.8:kind==='snow'?.5:.7},uNS:{value:kind==='turf'?.9:kind==='snow'?.8:1.25},tM:{value:MUD},uWear:UW,uWet:{value:wet?1:0},uHW:{value:(fieldMat.hash||6.16)/fw},uGL:{value:fieldMat.gl||.12},uFL:{value:fl}});
   sh.fragmentShader='uniform sampler2D tD;uniform sampler2D tN;uniform float uOn;uniform vec2 uRep;uniform float uK;uniform float uNS;uniform sampler2D tM;uniform float uWear;uniform float uWet;uniform float uHW;uniform float uFL;uniform float uGL;\n'+sh.fragmentShader
    .replace('#include <map_fragment>',(window.FDBG&1)?'#include <map_fragment>':'#include <map_fragment>\nif(uOn>.5){vec2 u1=vMapUv*uRep,u2=vec2(vMapUv.y,vMapUv.x)*uRep*.26+.37;float d=texture2D(tD,u1).r*2.,d2=texture2D(tD,u2).r*2.,dd=mix(d,d2,.35);float lum=dot(diffuseColor.rgb,vec3(.3,.59,.11));float k=mix(uK,uK*.3,smoothstep(.45,.8,lum));k*=.2+.8*(1.-smoothstep(.06,.3,length(fwidth(u1))));diffuseColor.rgb*=mix(1.,dd,k);\nif(uWear>0.){float inF=smoothstep(uGL-.01,uGL+.03,vMapUv.y)*(1.-smoothstep(1.-uGL-.03,1.-uGL+.01,vMapUv.y));float cx=abs(vMapUv.x-.5);float band=1.-smoothstep(uHW*.4,uHW*2.6,cx);vec2 q=vec2(vMapUv.x*uRep.x,vMapUv.y*uRep.y)*.35;float nz=0.,am=.5;for(int o=0;o<5;o++){vec2 i_=floor(q),f_=fract(q);f_=f_*f_*(3.-2.*f_);float a_=fract(sin(dot(i_,vec2(127.1,311.7)))*43758.5),b_=fract(sin(dot(i_+vec2(1,0),vec2(127.1,311.7)))*43758.5),c_=fract(sin(dot(i_+vec2(0,1),vec2(127.1,311.7)))*43758.5),d_=fract(sin(dot(i_+vec2(1,1),vec2(127.1,311.7)))*43758.5);nz+=am*mix(mix(a_,b_,f_.x),mix(c_,d_,f_.x),f_.y);q*=2.03;am*=.5;}nz/=.97;\n /* T17-MUD: field-wide churned patches, heavier between the hashes and in the middle of the field; uWear grows each quarter */\n float lanes=.75+.25*(1.-abs(vMapUv.y-.5)*1.7);float sc=nz*.85+band*lanes*.3*uWear;float thr=mix(.78,.42,uWear);float m=smoothstep(thr,thr+.22,sc)*inF;\n vec3 mc=texture2D(tM,vMapUv*uRep*.8).rgb;float paint=smoothstep(.55,.8,lum);vec3 wm=mix(diffuseColor.rgb*.55,vec3(.2,.14,.085)*(.6+1.*dot(mc,vec3(.33))),.55+.35*m);vec3 dm=mix(diffuseColor.rgb,mc*.9,.8);\n diffuseColor.rgb=mix(diffuseColor.rgb,uWet>.5?wm:dm,m*(1.-paint*.6)*min(1.,.35+uWear));}\nif(uWet>.5)diffuseColor.rgb*=.82;}')
    .replace('#include <normal_fragment_maps>',(window.FDBG&2)?'#include <normal_fragment_maps>':'#include <normal_fragment_maps>\nif(uOn>.5){vec2 u1=vMapUv*uRep,u2=vec2(vMapUv.y,vMapUv.x)*uRep*.26+.37;vec3 n1=texture2D(tN,u1).xyz*2.-1.,n2=texture2D(tN,u2).xyz*2.-1.;float fdN=1.-smoothstep(.05,.25,length(fwidth(u1)));/* T18: fade the scanned grass normals with distance - at grazing angles they aliased into thin dark lines */vec3 nt=normalize(vec3((n1.xy+n2.yx*.5)*uNS*fdN,1.));vec3 tV=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz),bV=normalize((viewMatrix*vec4(0.,0.,-1.,0.)).xyz),nV=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz);normal=normalize(tV*nt.x+bV*nt.y+nV*nt.z);}');};
@@ -2857,7 +3800,7 @@ const FAB={},GRIME={uDust:{value:0},uMud:{value:0},uSweat:{value:0},uGrass:{valu
 function addFabric(m,kind,rep_,op){if(!m||m.__fab||detail<1||m.visible===false)return m;op=op||{};m.__fab=kind;const prev=m.onBeforeCompile,pk=m.customProgramCacheKey;
  const U={tFab:{value:fabTex(kind+'_d.jpg')},tGrime:{value:fabTex('grime.jpg')},uFR:{value:rep_||36},uFK:{value:kind==='leather'?.45:kind==='denim'?.6:.35},uFOn:FAB._on,uDust:GRIME.uDust,uMud:GRIME.uMud,uSweat:GRIME.uSweat,uGrass:GRIME.uGrass,uVar:{value:op.v||0},uDK:{value:op.k==null?(kind==='leather'?.5:1):op.k}};
  if(!m.defines)m.defines={};m.defines.USE_UV='';
- m.onBeforeCompile=(sh,r)=>{if(prev)prev(sh,r);Object.assign(sh.uniforms,U);sh.vertexShader='varying vec2 vFabUv;\n'+sh.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nvFabUv=uv;');sh.fragmentShader='varying vec2 vFabUv;uniform sampler2D tFab;uniform sampler2D tGrime;uniform float uFR;uniform float uFK;uniform float uFOn;uniform float uDust;uniform float uMud;uniform float uSweat;uniform float uGrass;uniform float uVar;uniform float uDK;\n'+sh.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\nif(uFOn>.5){float fd=texture2D(tFab,vFabUv*uFR).r*2.;diffuseColor.rgb*=mix(1.,fd,uFK);vec2 gu=vFabUv*1.7+.21+uVar*vec2(.37,.61);vec3 gm=texture2D(tGrime,gu).rgb;float g2=texture2D(tGrime,vFabUv*.63+uVar*vec2(.71,.13)).g;float dm=smoothstep(.35,.8,gm.r)*uDust,ma=clamp(uMud*uDK,0.,1.),mm=smoothstep(mix(.42,.2,ma),mix(.58,.4,ma),max(gm.g*.85,g2))*min(.8,ma*1.5),gs=smoothstep(mix(.5,.28,clamp(uGrass*uDK,0.,1.)),.6,gm.g)*min(1.,uGrass*uDK*1.5),sw=smoothstep(.15,.6,gm.b)*uSweat;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.55,.47,.36),dm*.55);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.2,.27,.11),gs*.55);diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.24,.17,.1),vec3(.13,.09,.05),gm.r),mm*.85);diffuseColor.rgb*=1.-sw*.22;}');};
+ if(window.__WEBGPU){window.__TSLH.wrap(m,{name:'addFabric:'+kind,uniforms:{tFab:{texture:U.tFab},tGrime:{texture:U.tGrime},uFR:U.uFR,uFK:U.uFK,uFOn:U.uFOn,uDust:U.uDust,uMud:U.uMud,uSweat:U.uSweat,uGrass:U.uGrass,uVar:U.uVar,uDK:U.uDK},frag:'if(uFOn>.5){float fd=texture2D(tFab,vFabUv*uFR).r*2.;diffuseColor.rgb*=mix(1.,fd,uFK);vec2 gu=vFabUv*1.7+.21+uVar*vec2(.37,.61);vec3 gm=texture2D(tGrime,gu).rgb;float g2=texture2D(tGrime,vFabUv*.63+uVar*vec2(.71,.13)).g;float dm=smoothstep(.35,.8,gm.r)*uDust,ma=clamp(uMud*uDK,0.,1.),mm=smoothstep(mix(.42,.2,ma),mix(.58,.4,ma),max(gm.g*.85,g2))*min(.8,ma*1.5),gs=smoothstep(mix(.5,.28,clamp(uGrass*uDK,0.,1.)),.6,gm.g)*min(1.,uGrass*uDK*1.5),sw=smoothstep(.15,.6,gm.b)*uSweat;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.55,.47,.36),dm*.55);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.2,.27,.11),gs*.55);diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.24,.17,.1),vec3(.13,.09,.05),gm.r),mm*.85);diffuseColor.rgb*=1.-sw*.22;}'});m.needsUpdate=true;return m;}m.onBeforeCompile=(sh,r)=>{if(prev)prev(sh,r);Object.assign(sh.uniforms,U);sh.vertexShader='varying vec2 vFabUv;\n'+sh.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nvFabUv=uv;');sh.fragmentShader='varying vec2 vFabUv;uniform sampler2D tFab;uniform sampler2D tGrime;uniform float uFR;uniform float uFK;uniform float uFOn;uniform float uDust;uniform float uMud;uniform float uSweat;uniform float uGrass;uniform float uVar;uniform float uDK;\n'+sh.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\nif(uFOn>.5){float fd=texture2D(tFab,vFabUv*uFR).r*2.;diffuseColor.rgb*=mix(1.,fd,uFK);vec2 gu=vFabUv*1.7+.21+uVar*vec2(.37,.61);vec3 gm=texture2D(tGrime,gu).rgb;float g2=texture2D(tGrime,vFabUv*.63+uVar*vec2(.71,.13)).g;float dm=smoothstep(.35,.8,gm.r)*uDust,ma=clamp(uMud*uDK,0.,1.),mm=smoothstep(mix(.42,.2,ma),mix(.58,.4,ma),max(gm.g*.85,g2))*min(.8,ma*1.5),gs=smoothstep(mix(.5,.28,clamp(uGrass*uDK,0.,1.)),.6,gm.g)*min(1.,uGrass*uDK*1.5),sw=smoothstep(.15,.6,gm.b)*uSweat;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.55,.47,.36),dm*.55);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.2,.27,.11),gs*.55);diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.24,.17,.1),vec3(.13,.09,.05),gm.r),mm*.85);diffuseColor.rgb*=1.-sw*.22;}');};
  m.customProgramCacheKey=()=>(pk?pk.call(m):'')+'|fab'+kind;m.needsUpdate=true;return m;}
 function clearBodies(){pvs={};if(scene)for(const B of bodies.values()){if(B.cap&&B.cap.parent)B.cap.parent.remove(B.cap);if(!B.rp)B.root.traverse(o=>{if(o.geometry&&!isShared(o.geometry))o.geometry.dispose();});scene.remove(B.root);}bodies=new Map();lastLine=-1e9;}
 function setDetail(d){detail=d;clearBodies();if(geo){for(const k in geo)geo[k].dispose();geo=null;}if(ren){ren.shadowMap.enabled=d>1;if(sun)sun.castShadow=d>1;}if(scene)scene.traverse(o=>{if(o.material&&o.material.needsUpdate!==undefined)o.material.needsUpdate=true;});}
@@ -2945,7 +3888,7 @@ function fanImpostor(K,ki){if(!ren||!K.rig)return null;const COLS=8,ROWS=3,AW=20
   const fh=K.ht*H/hgt,fw=fh*cw/ch,g=new T.PlaneGeometry(fw,fh);g.translate(0,fh/2-K.ht*(.03/1),0);const n=g.attributes.position.count,cell=new Float32Array(n*4);for(let i=0;i<n;i++){cell[i*4]=col_/COLS;cell[i*4+1]=row/ROWS;cell[i*4+2]=1/COLS;cell[i*4+3]=1/ROWS;}
   g.setAttribute('cellO',new T.BufferAttribute(cell,4));g.setAttribute('part',new T.BufferAttribute(new Float32Array(n),1));out.near[ps]=g;out.far[ps]=g;});
  ren.setRenderTarget(rt0);ren.shadowMap.enabled=was;ren.setClearColor(cc,ca);IMPA.sc.remove(w);w.rotation.y=0;
- const L=M.lv;out.mat=new T.ShaderMaterial({uniforms:{uCol:{value:IMPA.col.texture},uMsk:{value:IMPA.msk.texture},uLv:{value:new T.Vector3(L.s,L.p,L.h)},uLk:{value:new T.Vector3(L.k[0],L.k[1],L.k[2])},uTime:fanU.uTime,uExcite:fanU.uExcite,uLit:{value:1}},
+ const L=M.lv;if(window.__WEBGPU){const __imp=window.__PORTS.impostor(IMPA.col.texture,IMPA.msk.texture,[L.s,L.p,L.h],[L.k[0],L.k[1],L.k[2]],fanU);out.mat=__imp.material;out.mat.__imp=1;out.mat.uniforms={uLit:__imp.uniforms.uLit,uTime:fanU.uTime,uExcite:fanU.uExcite};return out;}out.mat=new T.ShaderMaterial({uniforms:{uCol:{value:IMPA.col.texture},uMsk:{value:IMPA.msk.texture},uLv:{value:new T.Vector3(L.s,L.p,L.h)},uLk:{value:new T.Vector3(L.k[0],L.k[1],L.k[2])},uTime:fanU.uTime,uExcite:fanU.uExcite,uLit:{value:1}},
   vertexShader:`attribute vec4 cellO;attribute vec3 iShirt;attribute vec3 iPants;attribute vec3 iSkin;attribute vec3 iHair;attribute vec2 iPh;uniform float uTime;uniform float uExcite;varying vec2 vU;varying vec3 vS;varying vec3 vP;varying vec3 vK;varying vec3 vH;
    void main(){vec4 c=modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.);float sc=length((modelMatrix*instanceMatrix)[1].xyz);vec3 tc=cameraPosition-c.xyz;tc.y=0.;tc=normalize(tc+vec3(1e-4,0.,0.));vec3 rt=normalize(cross(vec3(0.,1.,0.),tc));
     float hop=max(0.0,sin(uTime*iPh.y+iPh.x))*(0.03+uExcite*0.45);vec3 wp=c.xyz+rt*position.x*sc+vec3(0.,1.,0.)*(position.y*sc+hop);
@@ -2956,11 +3899,11 @@ function fanImpostor(K,ki){if(!ren||!K.rig)return null;const COLS=8,ROWS=3,AW=20
     gl_FragColor=linearToOutputTexel(vec4(sRGBTransferEOTF(vec4(clamp(o*uLit,0.,1.),1.)).rgb,1.));}`,side:T.DoubleSide});
  return out;}
 function fanMatRP(M){const base=rpBaseTex(M),L=M.lv,m=new T.MeshLambertMaterial({map:base,color:0xffffff});
- m.onBeforeCompile=sh=>{sh.uniforms.uTime=fanU.uTime;sh.uniforms.uExcite=fanU.uExcite;sh.uniforms.uMask={value:M.mtex||base};sh.uniforms.uHasM={value:M.mtex?1:0};sh.uniforms.uLv={value:new T.Vector3(L.s,L.p,L.h)};sh.uniforms.uLk={value:new T.Vector3(L.k[0],L.k[1],L.k[2])};
+ if(window.__WEBGPU){window.__TSLH.wrap(m,{name:'fanMatRP',uniforms:{uTime:fanU.uTime,uExcite:fanU.uExcite,uMask:{texture:{value:M.mtex||base}},uHasM:{value:M.mtex?1:0},uLv:{value:new T.Vector3(L.s,L.p,L.h)},uLk:{value:new T.Vector3(L.k[0],L.k[1],L.k[2])}},varyings:{vS:window.__TSLH.vAttr('iShirt','vec3'),vP:window.__TSLH.vAttr('iPants','vec3'),vK:window.__TSLH.vAttr('iSkin','vec3'),vH:window.__TSLH.vAttr('iHair','vec3')},attrs:{iPh:'vec2'},vert:'transformed.y+=max(0.0,sin(uTime*iPh.y+iPh.x))*(0.03+uExcite*0.45);',frag:'{vec3 sc=sRGBTransferOETF(vec4(diffuseColor.rgb,1.)).rgb;vec4 mk=uHasM>.5?texture2D(uMask,vMapUv):vec4(0.);float l=dot(sc,vec3(.3,.59,.11));vec3 o=sc;if(mk.r>.5)o=vS*clamp(l/uLv.x,.5,1.35);else if(mk.g>.5)o=vP*clamp(l/uLv.y,.5,1.7);else if(mk.b>.5)o=vH*min(1.6,l/uLv.z)+.02;else{float mx=max(sc.r,max(sc.g,sc.b)),mn=min(sc.r,min(sc.g,sc.b)),s=mx>0.?(mx-mn)/mx:0.;if(sc.r>sc.g&&sc.g>=sc.b*.85&&s>.18&&s<.72&&mx>.25)o=max(sc*vK/uLk,vK*.6);}diffuseColor.rgb=sRGBTransferEOTF(vec4(clamp(o,0.,1.),1.)).rgb;}'});return m;}m.onBeforeCompile=sh=>{sh.uniforms.uTime=fanU.uTime;sh.uniforms.uExcite=fanU.uExcite;sh.uniforms.uMask={value:M.mtex||base};sh.uniforms.uHasM={value:M.mtex?1:0};sh.uniforms.uLv={value:new T.Vector3(L.s,L.p,L.h)};sh.uniforms.uLk={value:new T.Vector3(L.k[0],L.k[1],L.k[2])};
   sh.vertexShader='attribute vec3 iShirt;attribute vec3 iPants;attribute vec3 iSkin;attribute vec3 iHair;attribute vec2 iPh;uniform float uTime;uniform float uExcite;varying vec3 vS;varying vec3 vP;varying vec3 vK;varying vec3 vH;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvS=iShirt;vP=iPants;vK=iSkin;vH=iHair;transformed.y+=max(0.0,sin(uTime*iPh.y+iPh.x))*(0.03+uExcite*0.45);');
   sh.fragmentShader='uniform sampler2D uMask;uniform float uHasM;uniform vec3 uLv;uniform vec3 uLk;varying vec3 vS;varying vec3 vP;varying vec3 vK;varying vec3 vH;\n'+sh.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\n{vec3 sc=sRGBTransferOETF(vec4(diffuseColor.rgb,1.)).rgb;vec4 mk=uHasM>.5?texture2D(uMask,vMapUv):vec4(0.);float l=dot(sc,vec3(.3,.59,.11));vec3 o=sc;if(mk.r>.5)o=vS*clamp(l/uLv.x,.5,1.35);else if(mk.g>.5)o=vP*clamp(l/uLv.y,.5,1.7);else if(mk.b>.5)o=vH*min(1.6,l/uLv.z)+.02;else{float mx=max(sc.r,max(sc.g,sc.b)),mn=min(sc.r,min(sc.g,sc.b)),s=mx>0.?(mx-mn)/mx:0.;if(sc.r>sc.g&&sc.g>=sc.b*.85&&s>.18&&s<.72&&mx>.25)o=max(sc*vK/uLk,vK*.6);}diffuseColor.rgb=sRGBTransferEOTF(vec4(clamp(o,0.,1.),1.)).rgb;}');};
  m.customProgramCacheKey=()=>'fanrp';return m;}
-function fanMaterial(){const m=new T.MeshLambertMaterial({color:0xffffff});m.onBeforeCompile=sh=>{sh.uniforms.uTime=fanU.uTime;sh.uniforms.uExcite=fanU.uExcite;
+function fanMaterial(){const m=new T.MeshLambertMaterial({color:0xffffff});if(window.__WEBGPU){window.__TSLH.wrap(m,{name:'fanMaterial',uniforms:{uTime:fanU.uTime,uExcite:fanU.uExcite},varyings:{vFan:window.__TSLH.vFanPart},attrs:{iPh:'vec2'},vert:'transformed.y+=max(0.0,sin(uTime*iPh.y+iPh.x))*(0.03+uExcite*0.45);',frag:'diffuseColor.rgb=diffuseColor.rgb*vFan;'});return m;}m.onBeforeCompile=sh=>{sh.uniforms.uTime=fanU.uTime;sh.uniforms.uExcite=fanU.uExcite;
  sh.vertexShader='attribute float part;attribute vec3 iShirt;attribute vec3 iPants;attribute vec3 iSkin;attribute vec3 iHair;attribute vec2 iPh;uniform float uTime;uniform float uExcite;varying vec3 vFan;\n'+sh.vertexShader.replace('#include <begin_vertex>',
  '#include <begin_vertex>\nvFan=part<0.5?iSkin:part<1.5?iShirt:part<2.5?iPants:part<3.5?vec3(0.12):iHair;transformed.y+=max(0.0,sin(uTime*iPh.y+iPh.x))*(0.03+uExcite*0.45);');
  sh.vertexShader=sh.vertexShader.replace('#include <color_vertex>','#include <color_vertex>');
@@ -2998,7 +3941,7 @@ let SEAT=null;function loadSeat(){if(SEAT!==null||!T.GLTFLoader)return;SEAT=fals
   add(cx2,y0+h*.42,cz2,w*.86,h*.06,dp*.55,1);add(cx2,y0+h*.72,cz2-back*dp*.36,w*.86,h*.5,dp*.08,1,-back*.18);for(const s of [-1,1])add(cx2+s*w*.46,y0+h*.3,cz2,w*.06,h*.6,dp*.7,0);
   const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(PP,3));geo.setAttribute('seatPart',new T.Float32BufferAttribute(CC,1));geo.computeVertexNormals();SEAT=geo;for(const G of FAN_GROUPS)addSeats(G);},undefined,()=>{});}catch(e){}};
  if(window.GLM&&window.GLM.seats)go();else{const sc=document.createElement('script');sc.src='../models/seats.js';sc.onload=go;document.head.appendChild(sc);}}
-function seatMat(c){return km('SEAT'+c,()=>{const m=new T.MeshLambertMaterial({color:0xffffff});const a=col(c);m.onBeforeCompile=sh=>{sh.vertexShader='attribute float seatPart;varying float vSP;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvSP=seatPart;');sh.fragmentShader='varying float vSP;\n'+sh.fragmentShader.replace('vec4 diffuseColor = vec4( diffuse, opacity );','vec4 diffuseColor = vec4( mix(vec3(0.16,0.17,0.19),vec3('+a.r.toFixed(3)+','+a.g.toFixed(3)+','+a.b.toFixed(3)+'),vSP), opacity );');};m.customProgramCacheKey=()=>'seat'+c;return m;});}
+function seatMat(c){return km('SEAT'+c,()=>{const m=new T.MeshLambertMaterial({color:0xffffff});const a=col(c);if(window.__WEBGPU){window.__TSLH.wrap(m,{name:'seatMat',varyings:{vSP:window.__TSLH.vAttr('seatPart','float')},frag:'diffuseColor.rgb=mix(vec3(0.16,0.17,0.19),vec3('+a.r.toFixed(3)+','+a.g.toFixed(3)+','+a.b.toFixed(3)+'),vSP);'});return m;}m.onBeforeCompile=sh=>{sh.vertexShader='attribute float seatPart;varying float vSP;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvSP=seatPart;');sh.fragmentShader='varying float vSP;\n'+sh.fragmentShader.replace('vec4 diffuseColor = vec4( diffuse, opacity );','vec4 diffuseColor = vec4( mix(vec3(0.16,0.17,0.19),vec3('+a.r.toFixed(3)+','+a.g.toFixed(3)+','+a.b.toFixed(3)+'),vSP), opacity );');};m.customProgramCacheKey=()=>'seat'+c;return m;});}
 /* Fan variation: deterministic seeded hash (mulberry32), computed ONCE per fan at
    crowd build. NOT the Mandelbrot set and NOT Math.random(): No Man's Sky uses
    seeded procedural generation (hash + noise), not literally Mandelbrot. A hash
@@ -3009,16 +3952,16 @@ function fanSeed(x,y,z,i){let h=(Math.floor(x*100)|0)^((Math.floor(z*100)|0)*374
 function fanGroup(parent,pts,pal){loadSeat();const F0=bakeFans();if(!F0||detail<2)return false;let my=0;for(const p of pts)my+=p[1];my/=pts.length||1;const F=my>14?F0.far:F0.near;parent.updateMatrixWorld(true);const inv=new T.Matrix4().copy(parent.matrixWorld).invert(),ctr=new T.Vector3(0,0,-(dims?dims.L:100)/2).applyMatrix4(inv),c=new T.Color();
  const NK=F0.kinds?F0.kinds.length:1;const fans=pts.map((p,fi)=>{const rnd=fanRnd(fanSeed(p[0],p[1],p[2],fi)),hi=Math.floor(rnd()*pal.length);return {seed:fanSeed(p[0],p[1],p[2],fi),kd:Math.floor(rnd()*NK),p,yaw:Math.atan2(ctr.x-p[0],ctr.z-p[2])+(rnd()-.5)*.3,s:.92+rnd()*.16,home:hi<(crowdHomeN||pal.length),shirt:col(rnd()<.25?FAN_CASUAL[Math.floor(rnd()*FAN_CASUAL.length)]:pal[hi]),pants:col(FAN_PANTS[Math.floor(rnd()*FAN_PANTS.length)]),skin:col(Art.SKIN[Math.floor(rnd()*Art.SKIN.length)]),hair:col(FAN_HAIR[Math.floor(rnd()*FAN_HAIR.length)]),ph:rnd()*6,f:2.2+rnd()*1.6,pose:'sit',gone:false,lv:0,r:rnd(),bw:.88+rnd()*.3,bd:.9+rnd()*.22};});/* FIX10-CROWD: NMS variation — a seeded quarter of fans wear casual (non-team) shirts; per-figure bulk (bw/bd) varies width/depth independently, computed once at build */
  const G={parent,fans,meshes:{}};for(let kd=0;kd<NK;kd++)for(const k of ['sit','stand','cheer','walk','phone','talk']){const FK=F0.kinds?(my>14?F0.kinds[kd].far:F0.kinds[kd].near):F,geo=(FK[k]||FK.stand).clone(),n=fans.length;for(const [nm,sz] of [['iShirt',3],['iPants',3],['iSkin',3],['iHair',3],['iPh',2]])geo.setAttribute(nm,new T.InstancedBufferAttribute(new Float32Array(n*sz),sz));
-  const m=new T.InstancedMesh(geo,(F0.kinds&&F0.kinds[kd]&&F0.kinds[kd].mat)||F0.mat,n);m.count=0;m.frustumCulled=false;parent.add(m);G.meshes[k+kd]=m;}
+  const m=window.__WEBGPU?window.__TSLH.fanMesh(geo,(F0.kinds&&F0.kinds[kd]&&F0.kinds[kd].mat)||F0.mat,n):new T.InstancedMesh(geo,(F0.kinds&&F0.kinds[kd]&&F0.kinds[kd].mat)||F0.mat,n);m.count=0;m.frustumCulled=false;parent.add(m);G.meshes[k+kd]=m;}
  G.near=my<=14;addSeats(G);FAN_GROUPS.push(G);fanLayout(G);return true;}
 function fanRemesh(){const F0=bakeFans();if(!F0||!F0.kinds)return;const NK=F0.kinds.length;for(const G of FAN_GROUPS){for(const k in G.meshes){const m=G.meshes[k];if(m.parent)m.parent.remove(m);}G.meshes={};const n=G.fans.length;
- for(const f of G.fans)f.kd=Math.floor(fanRnd((f.seed||0)^0x51ab)()*NK);for(let kd=0;kd<NK;kd++)for(const k of ['sit','stand','cheer','walk']){const geo=(G.near?F0.kinds[kd].near:F0.kinds[kd].far)[k].clone();for(const [nm,sz] of [['iShirt',3],['iPants',3],['iSkin',3],['iHair',3],['iPh',2]])geo.setAttribute(nm,new T.InstancedBufferAttribute(new Float32Array(n*sz),sz));const m=new T.InstancedMesh(geo,F0.kinds[kd].mat||F0.mat,n);m.count=0;m.frustumCulled=false;G.parent.add(m);G.meshes[k+kd]=m;}fanLayout(G);}}
+ for(const f of G.fans)f.kd=Math.floor(fanRnd((f.seed||0)^0x51ab)()*NK);for(let kd=0;kd<NK;kd++)for(const k of ['sit','stand','cheer','walk']){const geo=(G.near?F0.kinds[kd].near:F0.kinds[kd].far)[k].clone();for(const [nm,sz] of [['iShirt',3],['iPants',3],['iSkin',3],['iHair',3],['iPh',2]])geo.setAttribute(nm,new T.InstancedBufferAttribute(new Float32Array(n*sz),sz));const m=window.__WEBGPU?window.__TSLH.fanMesh(geo,F0.kinds[kd].mat||F0.mat,n):new T.InstancedMesh(geo,F0.kinds[kd].mat||F0.mat,n);m.count=0;m.frustumCulled=false;G.parent.add(m);G.meshes[k+kd]=m;}fanLayout(G);}}
 function addSeats(G){if(!SEAT||G.seats||!G.near||(G.parent&&G.parent.userData.noSeats))return;const fans=G.fans,sm=new T.InstancedMesh(SEAT,seatMat(STX_TEAM?STX_TEAM.c1:'#8a1c1c'),fans.length),M=new T.Matrix4(),Q=new T.Quaternion(),up=new T.Vector3(0,1,0),V=new T.Vector3(),S1=new T.Vector3(1,1,1);
  fans.forEach((f,i)=>{Q.setFromAxisAngle(up,f.yaw);V.set(f.p[0]-Math.sin(f.yaw)*.18,f.p[1]-.1,f.p[2]-Math.cos(f.yaw)*.18);M.compose(V,Q,S1);sm.setMatrixAt(i,M);});sm.instanceMatrix.needsUpdate=true;sm.frustumCulled=false;G.parent.add(sm);G.seats=sm;}
 function fanLayout(G){const M=new T.Matrix4(),Qt=new T.Quaternion(),S=new T.Vector3(),P=new T.Vector3(),up=new T.Vector3(0,1,0),n={};for(const k in G.meshes)n[k]=0;
- for(const f of G.fans){if(f.gone)continue;const k=f.pose,mk=k+(G.meshes[k+(f.kd|0)]?(f.kd|0):0),m=G.meshes[mk],i=n[mk]++;Qt.setFromAxisAngle(up,f.yaw);const sc=f.s*(k==='sit'?1:1);S.set(sc*(f.bw||1),sc,sc*(f.bd||1));/* FIX10-CROWD: per-axis bulk from the seeded fan record */P.set(f.p[0],f.p[1]+(k==='sit'?-.1:0)+(f.lv?f.lv*.55:0),f.p[2]-(f.lv||0));M.compose(P,Qt,S);m.setMatrixAt(i,M);
+ for(const f of G.fans){if(f.gone)continue;const k=f.pose,mk=k+(G.meshes[k+(f.kd|0)]?(f.kd|0):0),m=G.meshes[mk],i=n[mk]++;Qt.setFromAxisAngle(up,f.yaw);const sc=f.s*(k==='sit'?1:1);S.set(sc*(f.bw||1),sc,sc*(f.bd||1));/* FIX10-CROWD: per-axis bulk from the seeded fan record */P.set(f.p[0],f.p[1]+(k==='sit'?-.1:0)+(f.lv?f.lv*.55:0),f.p[2]-(f.lv||0));M.compose(P,Qt,S);if(m.setMatrixAt)m.setMatrixAt(i,M);if(m.geometry.attributes.iPos){m.geometry.attributes.iPos.setXYZ(i,P.x,P.y,P.z);m.geometry.attributes.iScale.setX(i,sc);}
   const g=m.geometry.attributes;g.iShirt.setXYZ(i,f.shirt.r,f.shirt.g,f.shirt.b);g.iPants.setXYZ(i,f.pants.r,f.pants.g,f.pants.b);g.iSkin.setXYZ(i,f.skin.r,f.skin.g,f.skin.b);g.iHair.setXYZ(i,f.hair.r,f.hair.g,f.hair.b);g.iPh.setXY(i,k==='sit'||k==='walk'||k==='phone'||k==='talk'?-99:f.ph,k==='sit'||k==='walk'||k==='phone'||k==='talk'?0:f.f);}
- for(const k in G.meshes){const m=G.meshes[k];m.count=n[k];m.instanceMatrix.needsUpdate=true;for(const a of ['iShirt','iPants','iSkin','iHair','iPh'])m.geometry.attributes[a].needsUpdate=true;}}
+ for(const k in G.meshes){const m=G.meshes[k];m.count=n[k];if(m.geometry.isInstancedBufferGeometry)m.geometry.instanceCount=n[k];if(m.instanceMatrix)m.instanceMatrix.needsUpdate=true;for(const a of ['iShirt','iPants','iSkin','iHair','iPh','iPos','iScale'])if(m.geometry.attributes[a])m.geometry.attributes[a].needsUpdate=true;}}
 /* crowd mood: close games stand, blowouts sit, big plays cheer, and a home crowd down four touchdowns in the second half heads for the exits */
 function fanTick(S,dt){if(!FAN_GROUPS.length)return;fanU.uTime.value=time;fanU.uExcite.value=excite;fanMood.t+=dt;if(fanMood.t<.5&&!fanMood.walking)return;const tick=fanMood.t;fanMood.t=0;
  let standF=.8,leaveF=0;if(S&&S.score){const d=Math.abs(S.score[0]-S.score[1]),q=S.q||1,late=q>=4;/* T18: the crowd stands for a game; it only sits down in a blowout */standF=d<=16?(late?.95:.85):d<=24?.6:.15;if(S.phase==='live')standF=Math.min(1,standF+.15);
@@ -3080,7 +4023,7 @@ const WX={clear:{cov:.18,dark:0,prec:0,fog:1},partly:{cov:.45,dark:.05,prec:0,fo
 /* FIXSW-SKY: domain-warped cumulus, lit tops/shadowed bases, cirrus, sun halo, horizon haze, moon */
 function skyDome(tod,wxk){const P={day:[[.16,.42,.84],[.52,.74,.95],[.84,.91,.97],[1,.97,.88],.7],dusk:[[.13,.15,.38],[.64,.38,.47],[.98,.62,.36],[1,.58,.3],.08],night:[[.01,.015,.05],[.03,.05,.12],[.08,.1,.18],[.6,.65,.8],-.3]}[tod]||null;
  const u={uTop:{value:new T.Vector3(...P[0])},uMid:{value:new T.Vector3(...P[1])},uHor:{value:new T.Vector3(...P[2])},uSunC:{value:new T.Vector3(...P[3])},uSun:{value:new T.Vector3(.5,P[4],-.6).normalize()},uCov:{value:(WX[wxk]||WX.clear).cov},uDark:{value:(WX[wxk]||WX.clear).dark},uTime:{value:0},uNight:{value:tod==='night'?1:0}};
- const m=new T.ShaderMaterial({uniforms:u,side:T.BackSide,depthWrite:false,fog:false,vertexShader:'varying vec3 vD;void main(){vD=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+ if(window.__WEBGPU){const __sky=window.__PORTS.sky(u);const m=__sky.material;m.uniforms=__sky.uniforms;skyM=m;const s=new T.Mesh(new T.SphereGeometry(1150,40,20),m);s.renderOrder=-10;s.frustumCulled=false;skyMesh=s;return s;}const m=new T.ShaderMaterial({uniforms:u,side:T.BackSide,depthWrite:false,fog:false,vertexShader:'varying vec3 vD;void main(){vD=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
   fragmentShader:`uniform vec3 uTop,uMid,uHor,uSunC,uSun;uniform float uCov,uDark,uTime,uNight;varying vec3 vD;
   float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
   float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
@@ -3117,7 +4060,7 @@ function wxTick(dt){if(!skyM||!scene)return;skyM.uniforms.uTime.value+=dt;if(sky
  if(W_.prec>0)skyS.ptyp=skyS.tgt==='snow'?'snow':'rain';
  skyS.cov+=(W_.cov-skyS.cov)*k;skyS.dark+=(W_.dark-skyS.dark)*k;skyS.prec+=(tgtPrec-skyS.prec)*k;skyS.fog+=(W_.fog-skyS.fog)*k;
  skyM.uniforms.uCov.value=skyS.cov;skyM.uniforms.uDark.value=skyS.dark;if(sun){sun.userData.__piLit=1;sun.intensity=Math.PI*skyS.base*(1-skyS.dark*.9);}if(scene.fog&&scene.fog.far)scene.fog.far=900*skyS.fog+120;
- if(wx){const show=skyS.prec>.05&&!!skyS.ptyp;for(const key of ['rain','snow']){const s=wx[key];if(!s)continue;const on=show&&skyS.ptyp===key;s.p.visible=on;if(on){s.p.material.opacity=.85*skyS.prec;s.p.geometry.setDrawRange(0,Math.max(1,Math.floor(s.n*(.25+.75*skyS.prec))));}}wx.cur=show?skyS.ptyp:null;}
+ if(wx){const show=skyS.prec>.05&&!!skyS.ptyp;for(const key of ['rain','snow']){const s=wx[key];if(!s)continue;const on=show&&skyS.ptyp===key;s.p.visible=on;if(on){s.p.material.opacity=.85*skyS.prec;if(s.p.geometry.isInstancedBufferGeometry)s.p.geometry.instanceCount=Math.max(1,Math.floor(s.n*(.25+.75*skyS.prec)));else s.p.geometry.setDrawRange(0,Math.max(1,Math.floor(s.n*(.25+.75*skyS.prec))));}}wx.cur=show?skyS.ptyp:null;}
  if(WXFX&&WXFX.fm.parent===scene){const rainP=skyS.prec*(skyS.ptyp==='rain'?1:0),snowP=skyS.prec*(skyS.ptyp==='snow'?1:0);
   skyS.wet=Math.max(0,Math.min(1,skyS.wet+dt*(rainP/90-(skyS.prec<=.05?.004:0))));
   skyS.acc=Math.max(0,Math.min(1,skyS.acc+dt*(snowP/240-(snowP<=0&&skyS.tgt==='clear'?.0004:0))));
@@ -3198,11 +4141,11 @@ const STX_SCALE={concrete:1/8,ground:1/10,facade:1/6,steel:1/5,glass:1/6,pressbo
 function smat(kind,color,o){const k='SX'+kind+'|'+color+JSON.stringify(o||{})+'|'+(STX_TEAM?STX_TEAM.c1+STX_TEAM.c2:'')+(STX_OVR[kind]?STX_OVR[kind].length:'');if(mats[k])return mats[k];
  if(detail<1)return mats[k]=new T.MeshLambertMaterial(Object.assign({color:col(color)},o||{}));
  const t=freeCanvas(tex(stxCanvas(kind,STX_TEAM)));t.wrapS=t.wrapT=T.RepeatWrapping;const m=new T.MeshLambertMaterial(Object.assign({color:col(color),map:t},o||{})),sc=STX_SCALE[kind]||1/8;
- m.onBeforeCompile=sh=>{sh.uniforms.uSx={value:sc};sh.vertexShader='varying vec3 vWP;varying vec3 vWN;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvWP=(modelMatrix*vec4(transformed,1.0)).xyz;vWN=normalize(mat3(modelMatrix)*objectNormal);');
+ if(window.__WEBGPU){window.__TSLH.wrap(m,{name:'smat:'+kind,uniforms:{uSx:{value:sc}},varyings:{vWP:window.__TSLH.vWorldPos,vWN:window.__TSLH.vWorldNormal},frag:'vec3 bw=abs(normalize(vWN));bw=pow(bw,vec3(4.0));bw/=(bw.x+bw.y+bw.z);vec4 tx=texture2D(map,vWP.zy*uSx)*bw.x+texture2D(map,vWP.xz*uSx)*bw.y+texture2D(map,vWP.xy*uSx)*bw.z;diffuseColor*=tx;'});m.customProgramCacheKey=()=>'stx'+kind;return mats[k]=m;}m.onBeforeCompile=sh=>{sh.uniforms.uSx={value:sc};sh.vertexShader='varying vec3 vWP;varying vec3 vWN;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvWP=(modelMatrix*vec4(transformed,1.0)).xyz;vWN=normalize(mat3(modelMatrix)*objectNormal);');
   sh.fragmentShader='uniform float uSx;varying vec3 vWP;varying vec3 vWN;\n'+sh.fragmentShader.replace('#include <map_fragment>','vec3 bw=abs(normalize(vWN));bw=pow(bw,vec3(4.0));bw/=(bw.x+bw.y+bw.z);vec4 tx=texture2D(map,vWP.zy*uSx)*bw.x+texture2D(map,vWP.xz*uSx)*bw.y+texture2D(map,vWP.xy*uSx)*bw.z;diffuseColor*=tx;');};
  m.customProgramCacheKey=()=>'stx'+kind;return mats[k]=m;}
 function stadTexExport(t){STX_TEAM=t;STX_OVR=(t.stad&&t.stad.tex)||{};const o={};for(const [k] of STX_KINDS)o[k]=stxCanvas(k,t);return o;}
-function build(cfg){build0(cfg);try{if(ren&&scene&&cam)ren.compile(scene,cam);}catch(e){}}
+function build(cfg){build0(cfg);try{if(ren&&scene&&cam&&!(window.__WEBGPU&&!ren.initialized)){const __cp=ren.compile(scene,cam);if(__cp&&__cp.catch)__cp.catch(()=>{});}}catch(e){}}
 function build0(cfg){COACHES=[];SIDEPEOPLE=[];CHEER=[];SUITESLOTS=[];SUITEPEOPLE=[];SUBG=null;subPoss=null;REPORTER=null;FOLKB=null;
  if(!ok)return;const ru=cfg.rules,home=cfg.home,W=ru.W,L=ru.L,EZ=ru.EZ,A=Art.APRON,st=home.stad||{},night=st.time==='night',dusk=st.time==='dusk',dome=!!st.roof,wxDyn=!dome&&st.wx==='dynamic',wxk=dome?'clear':wxDyn?(['clear','partly','overcast'][Math.floor(Math.random()*3)]):(st.wx||'clear'),size=st.size||2;
  chainM=null;skyM=null;skyS=null;dispose();scene=new T.Scene();artM=null;artId=-1;lastVd=1;bodies=new Map();lastLine=-1e9;jKey='';helmets=[null,null];crowd=[];excite=0;dims={W,L,EZ,A};FAN_GROUPS.length=0;fanMood={stand:.5,leave:0,t:0};
@@ -3334,21 +4277,21 @@ function build0(cfg){COACHES=[];SIDEPEOPLE=[];CHEER=[];SUITESLOTS=[];SUITEPEOPLE
   const wind=new T.Vector2((Math.random()-.5)*6,(Math.random()-.5)*3),U0={uTime:{value:0},uOp:{value:.8},uWind:{value:wind},uBox:{value:new T.Vector3(90,32,90)},uC:{value:new T.Vector3()}};
   const mkRain=n=>{const pos=new Float32Array(n*2*3),sd=new Float32Array(n*2*4);for(let i=0;i<n;i++){const x=Math.random(),z=Math.random(),ph=Math.random(),ln=.55+Math.random()*.5;for(let k=0;k<2;k++){sd.set([x,z,ph,k?ln:0],(i*2+k)*4);}}
    const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('sd',new T.BufferAttribute(sd,4));
-   const U=Object.assign({},U0,{uOp:{value:.8}}),m=new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+   const U=Object.assign({},U0,{uOp:{value:.8}}),m=window.__WEBGPU?window.__PORTS.rain(U).material:new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,blending:T.AdditiveBlending,
     vertexShader:'attribute vec4 sd;uniform float uTime;uniform vec2 uWind;uniform vec3 uBox;uniform vec3 uC;varying float vA;void main(){float sp=26.;float y=mod(sd.z*uBox.y-uTime*sp,uBox.y);vec3 p=vec3((sd.x-.5)*uBox.x,y,(sd.y-.5)*uBox.z)+vec3(uC.x,0.,uC.z);p.xz+=uWind*(y/sp);vec3 v=normalize(vec3(uWind.x,-sp,uWind.y));p+=v*sd.w*1.1;vA=sd.w>0.?1.:.0;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}',
     fragmentShader:'uniform float uOp;varying float vA;void main(){gl_FragColor=vec4(vec3(.72,.78,.86),uOp*.32*vA);}'});
    const p=new T.LineSegments(g,m);p.frustumCulled=false;p.onBeforeRender=()=>{U.uOp.value=m.opacity;};scene.add(p);return {p,v:30,n:n*2,gpu:1,U};};
   const mkSnow=n=>{const pos=new Float32Array(n*3),sd=new Float32Array(n*4);for(let i=0;i<n;i++)sd.set([Math.random(),Math.random(),Math.random(),.5+Math.random()],i*4);
    const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('sd',new T.BufferAttribute(sd,4));
-   const U=Object.assign({},U0,{uOp:{value:.8},uPx:{value:ren.getPixelRatio()*(cv.clientHeight||600)}}),m=new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,
+   const U=Object.assign({},U0,{uOp:{value:.8},uPx:{value:ren.getPixelRatio()*(cv.clientHeight||600)}}),m=window.__WEBGPU?window.__PORTS.snow(U).material:new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,
     vertexShader:'attribute vec4 sd;uniform float uTime;uniform vec2 uWind;uniform vec3 uBox;uniform vec3 uC;uniform float uPx;varying float vF;void main(){float sp=1.6*sd.w;float y=mod(sd.z*uBox.y-uTime*sp,uBox.y);vec3 p=vec3((sd.x-.5)*uBox.x,y,(sd.y-.5)*uBox.z)+vec3(uC.x,0.,uC.z);p.x+=sin(uTime*.7+sd.z*40.)*.9+uWind.x*.15*uTime*0.;p.z+=cos(uTime*.53+sd.x*30.)*.7;vec4 mv=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=clamp(uPx*.045*sd.w/-mv.z,1.,40.);vF=clamp((-mv.z-1.)/3.,0.,1.);}',
     fragmentShader:'uniform float uOp;varying float vF;void main(){vec2 c=gl_PointCoord-.5;float d=dot(c,c)*4.;float a=(1.-smoothstep(.2,1.,d));gl_FragColor=vec4(vec3(.97,.98,1.),a*uOp*vF);}'});
-   const p=new T.Points(g,m);p.frustumCulled=false;p.onBeforeRender=()=>{U.uOp.value=m.opacity;};scene.add(p);return {p,v:2,n,gpu:1,U};};
+   const p=window.__WEBGPU?new T.Mesh(window.__TSLH.quadGeo(sd,n),m):new T.Points(g,m);p.frustumCulled=false;p.onBeforeRender=()=>{U.uOp.value=m.opacity;};scene.add(p);return {p,v:2,n,gpu:1,U};};
   const mkSplash=n=>{const pos=new Float32Array(n*3),sd=new Float32Array(n*4);for(let i=0;i<n;i++)sd.set([Math.random(),Math.random(),Math.random(),Math.random()],i*4);const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('sd',new T.BufferAttribute(sd,4));
-   const U={uTime:U0.uTime,uC:U0.uC,uOp:{value:0},uPx:{value:ren.getPixelRatio()*(cv.clientHeight||600)}},m=new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,
+   const U={uTime:U0.uTime,uC:U0.uC,uOp:{value:0},uPx:{value:ren.getPixelRatio()*(cv.clientHeight||600)}},m=window.__WEBGPU?window.__PORTS.splash(U).material:new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,
     vertexShader:'attribute vec4 sd;uniform float uTime;uniform vec3 uC;uniform float uPx;varying float vT;void main(){float t=fract(uTime*1.7+sd.z);vec3 p=vec3((sd.x-.5)*60.,.03,(sd.y-.5)*60.)+vec3(uC.x,0.,uC.z);vec4 mv=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=clamp(uPx*(.05+.25*t)/-mv.z,1.,30.);vT=t;}',
     fragmentShader:'uniform float uOp;varying float vT;void main(){vec2 c=(gl_PointCoord-.5)*vec2(1.,2.6);float d=length(c)*2.;float ring=smoothstep(.15,0.,abs(d-.8));gl_FragColor=vec4(vec3(.8,.85,.9),ring*(1.-vT)*uOp*.5);}'});
-   const p=new T.Points(g,m);p.frustumCulled=false;scene.add(p);return {p,U};};
+   const p=window.__WEBGPU?new T.Mesh(window.__TSLH.quadGeo(sd,n),m):new T.Points(g,m);p.frustumCulled=false;scene.add(p);return {p,U};};
   wx={rain:mkRain(detail>1?6000:3000),snow:mkSnow(detail>1?4000:2000),cur:wxk==='snow'?'snow':wxk==='rain'?'rain':null,U0};wx.splash=mkSplash(detail>1?500:200);
   wx.rain.p.visible=wx.cur==='rain';wx.snow.p.visible=wx.cur==='snow';wx.splash.p.visible=wx.cur==='rain';}
  cp.x=0;cp.y=40;cp.z=-L/2+70;cl.x=0;cl.y=0;cl.z=-L/2;
@@ -3404,9 +4347,9 @@ function buildSideline(){const cfg=sideCfg;if(!cfg||!cfg.home||!cfg.away||cfg.ho
    Every figure here is an instanced static pose (no skinning), so the whole area costs a few draw calls. ===== */
 function instFigures(F,list,pose){const by={};for(const f of list){const k=f.kind|0;(by[k]||(by[k]=[])).push(f);}const out=[];
  for(const k in by){const L2=by[k],K=F.kinds?F.kinds[k]||F.kinds[0]:F,geo=((K.near||K)[pose]||(K.near||K).stand).clone(),n=L2.length;for(const [nm,sz] of [['iShirt',3],['iPants',3],['iSkin',3],['iHair',3],['iPh',2]])geo.setAttribute(nm,new T.InstancedBufferAttribute(new Float32Array(n*sz),sz));
-  const im=new T.InstancedMesh(geo,(K&&K.mat)||FANS.mat,n),M=new T.Matrix4(),Q=new T.Quaternion(),P=new T.Vector3(),S=new T.Vector3(),up=new T.Vector3(0,1,0);
-  L2.forEach((f,i)=>{Q.setFromAxisAngle(up,f.yaw);P.set(f.x,f.y||0,-f.z);const s=f.s||1;S.set(s,s,s);M.compose(P,Q,S);im.setMatrixAt(i,M);const g=geo.attributes,a=col(f.shirt),b=col(f.pants),c=col(f.skin),d=col(f.hair);g.iShirt.setXYZ(i,a.r,a.g,a.b);g.iPants.setXYZ(i,b.r,b.g,b.b);g.iSkin.setXYZ(i,c.r,c.g,c.b);g.iHair.setXYZ(i,d.r,d.g,d.b);g.iPh.setXY(i,-99,0);});
-  im.instanceMatrix.needsUpdate=true;im.frustumCulled=false;scene.add(im);out.push(im);}return out;}
+  const im=window.__WEBGPU?window.__TSLH.fanMesh(geo,(K&&K.mat)||FANS.mat,n):new T.InstancedMesh(geo,(K&&K.mat)||FANS.mat,n),M=new T.Matrix4(),Q=new T.Quaternion(),P=new T.Vector3(),S=new T.Vector3(),up=new T.Vector3(0,1,0);
+  L2.forEach((f,i)=>{Q.setFromAxisAngle(up,f.yaw);P.set(f.x,f.y||0,-f.z);const s=f.s||1;S.set(s,s,s);M.compose(P,Q,S);if(im.setMatrixAt)im.setMatrixAt(i,M);if(im.geometry.attributes.iPos){im.geometry.attributes.iPos.setXYZ(i,P.x,P.y,P.z);im.geometry.attributes.iScale.setX(i,s);}const g=geo.attributes,a=col(f.shirt),b=col(f.pants),c=col(f.skin),d=col(f.hair);g.iShirt.setXYZ(i,a.r,a.g,a.b);g.iPants.setXYZ(i,b.r,b.g,b.b);g.iSkin.setXYZ(i,c.r,c.g,c.b);g.iHair.setXYZ(i,d.r,d.g,d.b);g.iPh.setXY(i,-99,0);});
+  if(im.instanceMatrix)im.instanceMatrix.needsUpdate=true;if(im.geometry.isInstancedBufferGeometry)im.geometry.instanceCount=n;im.frustumCulled=false;scene.add(im);out.push(im);}return out;}
 function buildTeamAreas(cfg){const F0=bakeFans();if(!F0||detail<1)return;const ru=cfg.rules,W=ru.W,L=ru.L,EZ=ru.EZ,R=Math.random,pk=a=>a[Math.floor(R()*a.length)],NK=F0.kinds?F0.kinds.length:1,HAIR=FAN_HAIR;
  const benchM=km('bench',()=>new T.MeshLambertMaterial({color:col('#eef0f2')})),matM=km('bmat',()=>new T.MeshLambertMaterial({color:col('#2f4a35')})),gry=mat('#8a9099'),blk=mat('#1b1d21'),org=mat('#f07a1a');
  const fanBody=new T.CylinderGeometry(.55,.55,.35,18),cool=new T.CylinderGeometry(.22,.22,.5,12),trunk=new T.BoxGeometry(1.1,.55,.6);
@@ -3526,7 +4469,9 @@ function rpShade(m,look,ref){const S=ref?(RSTY[ref.rs]||RSTY.pro):null,SU=!S&&lo
     'else if(hn<.06)o=vec3(.93)*clamp(l*1.6,.7,1.05);}';else suit='{float hn=(vRB.y-uY0)/uHH; vec3 q=vRB-vec3(uCx.x,0.,uCx.y);float a=atan(dot(q,uRt),dot(q,uFw));float sd=abs(dot(q,uRt))/uHH;bool sh=mk.r>.5;'+
     'bool skn=!sh&&mk.g<.5&&mk.b<.5&&hn>.53&&hn<.87&&sd>.075&&sd<uHand;'+
     'if(sh||skn){float lj=sh?l/uLv.x:dot(sc,vec3(.3,.59,.11))/max(.2,dot(uLk,vec3(.3,.59,.11)));o=uJk*clamp(lj,.7,1.3)*1.45;'+'/* T21-SUIT: a proper shirt V high on the chest, soft lapel edges, a real tie (anti-aliased edges) */float fr=abs(a),aa=max(fwidth(fr),.004)*1.5,vw=max(0.,(hn-.655)*2.8);'+'if(sh&&hn>.665&&hn<.875){float inV=1.-smoothstep(vw-aa,vw+aa,fr);float lap=smoothstep(vw-aa,vw+aa,fr)*(1.-smoothstep(vw+.3-aa,vw+.3+aa,fr));o=mix(o,uJk*clamp(lj,.6,1.3)*1.25+vec3(.02),lap*.7);o=mix(o,uJk*.35,smoothstep(vw+.3-aa,vw+.3,fr)*(1.-smoothstep(vw+.3,vw+.3+aa*1.5,fr)));'+'vec3 shirt=vec3(.95)*clamp(lj,.8,1.15);if(hn>.845)shirt*=.9;o=mix(o,shirt,inV);float tw=hn>.835?.13:.2-(hn-.665)*.25;float tie=(1.-smoothstep(tw-aa,tw+aa,fr))*(1.-smoothstep(.855,.86,hn));o=mix(o,uTie*clamp(lj,.65,1.25)*(hn>.835?.8:1.),tie*inV);}'+'if(sh&&a>.75&&a<1.0&&hn>.735&&hn<.752)o=vec3(.96);if(sh&&hn<.66&&hn>.52&&fr<.03&&abs(fract(hn*22.)-.5)<.08)o=vec3(.08);}}';}
-  mm.onBeforeCompile=sh=>{if(SU&&!SU.cheer&&!SU.polo&&!SU.vest&&!S)U.uInf={value:window.SUITINF||2.2};Object.assign(sh.uniforms,U);if(S||SU)sh.vertexShader='varying vec3 vRB;varying vec3 vRN;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvRB=position;vRN=normal;');if(SU&&!SU.cheer&&!SU.polo&&!SU.vest&&!S){/* T18-SUIT: tailored volume - the jacket stands off the body (shoulders and chest most, tapering to the waist), trousers hang slightly loose */sh.vertexShader='uniform sampler2D uMask;uniform float uHasM;uniform float uInf;uniform float uY0;uniform float uHH;\n'+sh.vertexShader.replace('vRB=position;vRN=normal;','vRB=position;vRN=normal;if(uHasM>.5){vec4 mk0=texture2D(uMask,uv);float hn0=(position.y-uY0)/uHH;if(mk0.r>.5)transformed+=normal*uInf*(.55+.45*smoothstep(.5,.75,hn0));else if(mk0.g>.5)transformed+=normal*uInf*.35*smoothstep(.05,.3,hn0);}');}if(S)sh.vertexShader='uniform vec4 uLC[14];uniform float uLR;uniform vec2 uLY;uniform vec4 uLH;\n'+sh.vertexShader.replace('vRB=position;vRN=normal;','vRB=position;vRN=normal;if(uLR>0.){float lh=(transformed.y-uLY.x)/uLY.y;if(lh>.03&&lh<.36){float f=clamp(lh/.03,0.,12.99);int bi=int(f);float a=fract(f);vec4 c=mix(uLC[bi],uLC[bi+1],a);float sd=(transformed.x-uLH.x)*uLH.z+(transformed.z-uLH.y)*uLH.w;vec2 cc=sd>0.?c.xy:c.zw;vec2 d=transformed.xz-cc;float r=length(d);float w=smoothstep(.03,.055,lh)*(1.-smoothstep(.29,.36,lh));if(r>1e-4&&r<uLR)transformed.xz=cc+d/r*mix(r,uLR,w);}}');
+  if(window.__WEBGPU){if(SU&&!SU.cheer&&!SU.polo&&!SU.vest&&!S)U.uInf={value:window.SUITINF||2.2};const __u={};for(const k in U){if(k==='uMask'||k==='tFabC'||k==='tFabD')__u[k]={texture:U[k]};else if(k==='uLC')__u[k]={array:U[k].value};else __u[k]=U[k];}let __vert='';if(SU&&!SU.cheer&&!SU.polo&&!SU.vest&&!S)__vert+='if(uHasM>.5){vec4 mk0=texture2D(uMask,uv);float hn0=(position.y-uY0)/uHH;if(mk0.r>.5)transformed+=normal*uInf*(.55+.45*smoothstep(.5,.75,hn0));else if(mk0.g>.5)transformed+=normal*uInf*.35*smoothstep(.05,.3,hn0);}';if(S)__vert+='if(uLR>0.){float lh=(transformed.y-uLY.x)/uLY.y;if(lh>.03&&lh<.36){float f=clamp(lh/.03,0.,12.99);int bi=int(f);float a=fract(f);vec4 c=mix(uLC[bi],uLC[bi+1],a);float sd=(transformed.x-uLH.x)*uLH.z+(transformed.z-uLH.y)*uLH.w;vec2 cc=sd>0.?c.xy:c.zw;vec2 d=transformed.xz-cc;float r=length(d);float w=smoothstep(.03,.055,lh)*(1.-smoothstep(.29,.36,lh));if(r>1e-4&&r<uLR)transformed.xz=cc+d/r*mix(r,uLR,w);}}';window.__TSLH.wrap(mm,{name:'rpShade',uniforms:__u,varyings:(S||SU)?{vRB:window.__TSLH.vPos,vRN:window.__TSLH.vNormal}:{},vert:__vert||undefined,frag:'{vec3 sc=sRGBTransferOETF(vec4(diffuseColor.rgb,1.)).rgb;vec4 mk=uHasM>.5?texture2D(uMask,vMapUv):vec4(0.);'+tuck+'float l=dot(sc,vec3(.3,.59,.11));vec3 o=sc;'+
+    'if(mk.r>.5)o=uSh*clamp(l/uLv.x,.5,1.35);else if(mk.g>.5)o=uPa*clamp(l/uLv.y,.5,1.7);else if(mk.b>.5)o=uHa*min(1.6,l/uLv.z)+.02;else{float mx=max(sc.r,max(sc.g,sc.b)),mn=min(sc.r,min(sc.g,sc.b)),s=mx>0.?(mx-mn)/mx:0.;if(sc.r>sc.g&&sc.g>=sc.b*.85&&s>.18&&s<.72&&mx>.25)o=max(sc*uSk/uLk,uSk*.6);}'+
+    stripe+pstripe+suit+'if(uFOn>.5){float fc=texture2D(tFabC,vMapUv*uFR).r*2.,fd=texture2D(tFabD,vMapUv*uFR*.8).r*2.;if(mk.r>.5)o*=mix(1.,fc,.32);else if(mk.g>.5)o*=mix(1.,uDen>.5?fd:fc,uDen>.5?.5:.3);}'+'diffuseColor.rgb=sRGBTransferEOTF(vec4(clamp(o,0.,1.),1.)).rgb;}'});return mm;}mm.onBeforeCompile=sh=>{if(SU&&!SU.cheer&&!SU.polo&&!SU.vest&&!S)U.uInf={value:window.SUITINF||2.2};Object.assign(sh.uniforms,U);if(S||SU)sh.vertexShader='varying vec3 vRB;varying vec3 vRN;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvRB=position;vRN=normal;');if(SU&&!SU.cheer&&!SU.polo&&!SU.vest&&!S){/* T18-SUIT: tailored volume - the jacket stands off the body (shoulders and chest most, tapering to the waist), trousers hang slightly loose */sh.vertexShader='uniform sampler2D uMask;uniform float uHasM;uniform float uInf;uniform float uY0;uniform float uHH;\n'+sh.vertexShader.replace('vRB=position;vRN=normal;','vRB=position;vRN=normal;if(uHasM>.5){vec4 mk0=texture2D(uMask,uv);float hn0=(position.y-uY0)/uHH;if(mk0.r>.5)transformed+=normal*uInf*(.55+.45*smoothstep(.5,.75,hn0));else if(mk0.g>.5)transformed+=normal*uInf*.35*smoothstep(.05,.3,hn0);}');}if(S)sh.vertexShader='uniform vec4 uLC[14];uniform float uLR;uniform vec2 uLY;uniform vec4 uLH;\n'+sh.vertexShader.replace('vRB=position;vRN=normal;','vRB=position;vRN=normal;if(uLR>0.){float lh=(transformed.y-uLY.x)/uLY.y;if(lh>.03&&lh<.36){float f=clamp(lh/.03,0.,12.99);int bi=int(f);float a=fract(f);vec4 c=mix(uLC[bi],uLC[bi+1],a);float sd=(transformed.x-uLH.x)*uLH.z+(transformed.z-uLH.y)*uLH.w;vec2 cc=sd>0.?c.xy:c.zw;vec2 d=transformed.xz-cc;float r=length(d);float w=smoothstep(.03,.055,lh)*(1.-smoothstep(.29,.36,lh));if(r>1e-4&&r<uLR)transformed.xz=cc+d/r*mix(r,uLR,w);}}');
    sh.fragmentShader=(S?'varying vec3 vRB;varying vec3 vRN;uniform vec3 uRt;uniform vec3 uFw;uniform float uN;uniform float uWaist;uniform vec2 uLY;uniform float uLR;\n':SU?'varying vec3 vRB;varying vec3 vRN;uniform vec3 uRt;uniform vec3 uFw;uniform float uY0;uniform float uHH;uniform vec3 uJk;uniform vec3 uTie;uniform vec3 uTrim;uniform vec2 uCx;uniform float uHand;\n':'')+'uniform sampler2D tFabC;uniform sampler2D tFabD;uniform float uFR;uniform float uFOn;uniform float uDen;\n'+'uniform sampler2D uMask;uniform float uHasM;uniform vec3 uSh;uniform vec3 uPa;uniform vec3 uHa;uniform vec3 uSk;uniform vec3 uLv;uniform vec3 uLk;\n'+sh.fragmentShader.replace('#include <map_fragment>',
     '#include <map_fragment>\n{vec3 sc=sRGBTransferOETF(vec4(diffuseColor.rgb,1.)).rgb;vec4 mk=uHasM>.5?texture2D(uMask,vMapUv):vec4(0.);'+tuck+'float l=dot(sc,vec3(.3,.59,.11));vec3 o=sc;'+
     'if(mk.r>.5)o=uSh*clamp(l/uLv.x,.5,1.35);else if(mk.g>.5)o=uPa*clamp(l/uLv.y,.5,1.7);else if(mk.b>.5)o=uHa*min(1.6,l/uLv.z)+.02;else{float mx=max(sc.r,max(sc.g,sc.b)),mn=min(sc.r,min(sc.g,sc.b)),s=mx>0.?(mx-mn)/mx:0.;if(sc.r>sc.g&&sc.g>=sc.b*.85&&s>.18&&s<.72&&mx>.25)o=max(sc*uSk/uLk,uSk*.6);}'+

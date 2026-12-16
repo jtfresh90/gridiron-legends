@@ -1323,7 +1323,7 @@ class BasicEnvironmentNode extends LightingNode {
 		// environment property is used in the finish() method of BasicLightingModel
 
 		builder.context.environment = cubeMapNode( this.envNode ).context( {
-			getUV: ( textureNode ) => materialEnvRotation.mul( textureNode.uvNode || textureNode.getDefaultUV() ),
+			getUV: ( textureNode ) => { const uvNode = textureNode.uvNode || textureNode.getDefaultUV(); return textureNode.isCubeTextureNode ? materialEnvRotation.mul( vec4( uvNode, 0 ) ).xyz : uvNode; }, // Gridiron r187 patch: mat4*vec2/vec3 gave vec4 -> vec3() length error in getTransformedUV
 			forceUVContext: true
 		} );
 

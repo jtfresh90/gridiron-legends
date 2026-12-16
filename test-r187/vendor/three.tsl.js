@@ -21218,6 +21218,7 @@ class CubeTextureNode extends TextureNode {
 		 * @default true
 		 */
 		this.isCubeTextureNode = true;
+		this.updateMatrix = false; // Gridiron r187 patch: cube uv is a direction, no uv matrix
 
 	}
 
