@@ -107,6 +107,10 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
    screens: compact menu/modal so everything stays reachable. */
 .menu{min-height:100dvh}.mbox{max-height:94dvh}
 @media (orientation:portrait) and (max-width:560px){
+ /* T49-PORTRAIT-DOWN (Joshua Dec 16): whole portrait layout sits a pinch lower
+    (+16px) so top UI clears the Dynamic Island/status area on iOS; landscape unchanged. */
+ .page{padding-top:28px}.menu{padding-top:40px}
+ #bug{top:24px}#pause{top:24px}#ban{top:86px}#pskip{top:76px}#pres{padding-top:80px}
  #ban b{font-size:22px;white-space:normal}
  #bug{max-width:calc(100vw - 112px)}#bug .tm{padding:3px 5px;font-size:17px}#bug .mid{padding:2px 6px}
  #joy{width:116px;height:116px;bottom:20px}
