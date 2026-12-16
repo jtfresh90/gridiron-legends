@@ -107,6 +107,10 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
    screens: compact menu/modal so everything stays reachable. */
 .menu{min-height:100dvh}.mbox{max-height:94dvh}
 @media (orientation:portrait) and (max-width:560px){
+ /* T49-PORTRAIT-DOWN (Joshua Dec 16): whole portrait layout sits a pinch lower
+    (+16px) so top UI clears the Dynamic Island/status area on iOS; landscape unchanged. */
+ .page{padding-top:28px}.menu{padding-top:40px}
+ #bug{top:24px}#pause{top:24px}#ban{top:86px}#pskip{top:76px}#pres{padding-top:80px}
  #ban b{font-size:22px;white-space:normal}
  #bug{max-width:calc(100vw - 112px)}#bug .tm{padding:3px 5px;font-size:17px}#bug .mid{padding:2px 6px}
  #joy{width:116px;height:116px;bottom:20px}
@@ -594,6 +598,7 @@ function makeTSLHelper(THREE, TSL) {
   const {
     Fn, uniform, uniformArray, texture, uv, vec2, vec3, vec4, float, int,
     bool: boolNode, mat3, mat4, attribute, varying, positionLocal,
+    positionGeometry, normalGeometry,
     normalLocal, normalView, cameraPosition, cameraViewMatrix,
     modelWorldMatrix, frontFacing, vertexColor, materialColor,
     materialOpacity, If, Discard,
@@ -1074,9 +1079,9 @@ function makeTSLHelper(THREE, TSL) {
         const transformed = positionLocal.toVar();
         const env = new Map([
           ['transformed', transformed],
-          ['position', positionLocal],
-          ['normal', normalLocal],
-          ['objectNormal', normalLocal],
+          ['position', positionGeometry],
+          ['normal', normalGeometry],
+          ['objectNormal', normalGeometry],
           ['uv', uv()],
           ['cameraPosition', cameraPosition],
           ['modelMatrix', modelWorldMatrix],
@@ -1101,10 +1106,17 @@ function makeTSLHelper(THREE, TSL) {
   }
 
     // varying builders for site transforms
-  const vPos = () => positionLocal;
-  const vPosY = () => positionLocal.y;
-  const vPosX = () => positionLocal.x;
-  const vNormal = () => normalLocal;
+  // GLSL sites capture `position`/`normal` attributes at begin_vertex,
+  // i.e. RAW geometry space (cm for players), before skinning. TSL
+  // positionLocal/normalLocal are reassigned by skinning() to the skinned
+  // position, which for gameplay players carries the ~0.0115 root scale:
+  // every vertex then sat below rolledJersey's undershirt threshold and
+  // the undershirt colour took over the whole jersey (Joshua Dec 16;
+  // preview scale ~1 hid it). Use the raw attributes to match GLSL.
+  const vPos = () => positionGeometry;
+  const vPosY = () => positionGeometry.y;
+  const vPosX = () => positionGeometry.x;
+  const vNormal = () => normalGeometry;
   const vAttr = (n, t) => () => attribute(n, t);
   const vWorldPos = () => modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz;
   const vWorldNormal = () => TSL.normalize(mat3(modelWorldMatrix).mul(normalLocal));
@@ -3154,7 +3166,7 @@ function kitLegWrap(ms,t,kb,p,home){if(window.NOLW)return ms;const g=(p&&p.g)||{
      (np?'':'if(!gl_FrontFacing)cc='+v3(pc)+'*.62;/* T20: the inside of the pants leg reads as the hem, not a dark gap */')+'diffuseColor.rgb=cc;}';
    if(isA)body+='if(abs(vArm)>.5){float s=abs(vArm)-1.;vec3 cc=diffuseColor.rgb;if(vArm>0.){'+armG(0)+'}else{'+armG(1)+'}diffuseColor.rgb=cc;}';
    if(isG)body+='if(abs(vArm)>.5){float s=abs(vArm)-1.;vec3 cc=diffuseColor.rgb;'+glG(i===7?G.glL:G.glR)+'diffuseColor.rgb=cc*(.75+.25*diffuseColor.rgb/max(vec3(.001),diffuseColor.rgb));}';
-   if(window.__WEBGPU){window.__TSLH.wrap(c,{name:'kitLegWrap',varyings:{vLeg:window.__TSLH.vAttr('aLeg','float'),vArm:window.__TSLH.vAttr('aArm','float'),vGN:window.__TSLH.vNormal,vLX:()=>window.__TSL.positionLocal.x.sub((CH.legMx||0))},frag:body});return c;}c.onBeforeCompile=(sh,r)=>{if(prev&&prev!==T.Material.prototype.onBeforeCompile)prev.call(c,sh,r);sh.vertexShader='attribute float aLeg;attribute float aArm;varying float vLeg;varying float vArm;varying vec3 vGN;varying float vLX;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvLeg=aLeg;vArm=aArm;vGN=normal;vLX=position.x-'+(CH.legMx||0).toFixed(3)+';');
+   if(window.__WEBGPU){window.__TSLH.wrap(c,{name:'kitLegWrap',varyings:{vLeg:window.__TSLH.vAttr('aLeg','float'),vArm:window.__TSLH.vAttr('aArm','float'),vGN:window.__TSLH.vNormal,vLX:()=>window.__TSL.positionGeometry.x.sub((CH.legMx||0))},frag:body});return c;}c.onBeforeCompile=(sh,r)=>{if(prev&&prev!==T.Material.prototype.onBeforeCompile)prev.call(c,sh,r);sh.vertexShader='attribute float aLeg;attribute float aArm;varying float vLeg;varying float vArm;varying vec3 vGN;varying float vLX;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvLeg=aLeg;vArm=aArm;vGN=normal;vLX=position.x-'+(CH.legMx||0).toFixed(3)+';');
     sh.fragmentShader='varying float vLeg;varying float vArm;varying vec3 vGN;varying float vLX;\n'+sh.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\n'+body);};
    c.customProgramCacheKey=()=>(pk&&pk!==T.Material.prototype.customProgramCacheKey?pk.call(base):base.type)+'|lw'+key;/* T47r4: FULL key — length+tail collided across teams (stale glove/cleat/sock colours) */return c;});});}
 
