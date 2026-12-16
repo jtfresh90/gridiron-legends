@@ -349,7 +349,14 @@ function makePorts(THREE, TSL) {
       const hop = max(0.0, sin(uTime.mul(iPh.y).add(iPh.x))).mul(uExcite.mul(0.45).add(0.03));
       const wp = iPos.add(rt.mul(positionLocal.x.mul(iScale)))
         .add(vec3(0, 1, 0).mul(positionLocal.y.mul(iScale).add(hop)));
-      let lu = uv();
+      // RT textures under WebGPURenderer sample with V origin at the TOP of
+      // the rendered image (viewport origin is also top-left; TextureNode
+      // flipY uniform emulates this on the WebGL backend, WGSL needs none).
+      // The GLSL original assumed WebGLRenderer bottom-origin V for both the
+      // atlas viewport rows and cell sampling, so cell-local V must flip here
+      // or every fan renders upside-down (torso/head occluded by seats, thin
+      // legs above: sparse stands). Row selection is already correct.
+      let lu = vec2(uv().x, float(1).sub(uv().y));
       If(iPh.x.greaterThan(3.14), () => { lu = vec2(float(1).sub(lu.x), lu.y); });
       let co = cellO.xy.toVar();
       const ci = floor(co.x.mul(8).add(0.5));
