@@ -997,16 +997,19 @@ function makeTSLHelper(THREE, TSL) {
     return c;
   }
 
+  // materialColor already includes color * map (MaterialNode.COLOR setup
+  // multiplies the map texture in), and setupDiffuseColor multiplies
+  // vertex/instance colour and materialOpacity after colorNode. So the
+  // GLSL diffuseColor at the map_fragment injection point is exactly
+  // materialColor.rgb with alpha = map alpha. Multiplying map/vertexColor/
+  // opacity here again squares them (step-4 critic: wrapped mapped
+  // materials rendered ~one extra sRGB EOTF darker — jersey/field).
   function initialDiffuse(mat) {
-    let d = materialColor.rgb;
-    if (mat.map) d = d.mul(texture(mat.map, uv()).rgb);
-    if (mat.vertexColors) d = d.mul(vertexColor.rgb);
-    return d;
+    return materialColor.rgb;
   }
   function initialAlpha(mat) {
-    let a = materialOpacity;
+    let a = float(1);
     if (mat.map) a = a.mul(texture(mat.map, uv()).a);
-    if (mat.vertexColors) a = a.mul(vertexColor.a);
     return a;
   }
 
