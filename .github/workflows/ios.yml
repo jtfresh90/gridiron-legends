@@ -29,14 +29,14 @@ jobs:
         working-directory: ios-app/ios/App
         run: xcodebuild -project App.xcodeproj -scheme App -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build
       - name: Revoke old CI development certificates
-        if: ${{ env.HAS_ASC_KEY != '' }}
+        if: ${{ env.HAS_ASC_KEY != '' && github.ref == 'refs/heads/main' }}
         env:
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
           KEY_B64: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
         run: python3 .github/scripts/revoke_old_ci_certs.py
       - name: Archive and upload to TestFlight
-        if: ${{ env.HAS_ASC_KEY != '' }}
+        if: ${{ env.HAS_ASC_KEY != '' && github.ref == 'refs/heads/main' }}
         working-directory: ios-app/ios/App
         env:
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
