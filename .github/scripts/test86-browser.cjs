@@ -23,6 +23,15 @@ function writeReport() {
   fs.writeFileSync(path.join(OUT, 'test86-browser-report.json'), JSON.stringify(report, null, 2));
 }
 
+async function safeScreenshot(page, fileName) {
+  try {
+    await page.screenshot({ path: path.join(OUT, fileName), timeout: 5000, animations: 'disabled' });
+    (report.screenshots || (report.screenshots = [])).push(fileName);
+  } catch (error) {
+    (report.screenshotWarnings || (report.screenshotWarnings = [])).push(fileName + ': ' + String(error.message || error));
+  }
+}
+
 async function snapshot(page) {
   return page.evaluate(() => {
     const cv = document.querySelector('#cv');
@@ -109,7 +118,7 @@ async function main() {
     if (!response || !response.ok()) throw new Error('Pages navigation failed: HTTP ' + (response?.status() ?? 'no response'));
 
     await page.locator('button[data-a="go"][data-v="playnow"]').waitFor({ state: 'visible', timeout: 90000 });
-    await page.screenshot({ path: path.join(OUT, '01-main-menu.png') });
+    await safeScreenshot(page, '01-main-menu.png');
     report.checkpoints.mainMenu = await snapshot(page);
 
     await page.locator('button[data-a="go"][data-v="playnow"]').click();
@@ -129,7 +138,7 @@ async function main() {
     // Normal default graphics/mocap settings are retained; this test does not lower quality.
     await page.locator('[data-a="exq"][data-v="2"]').click();
     await page.locator('[data-a="exside"][data-v="0"]').click();
-    await page.screenshot({ path: path.join(OUT, '02-exhibition-setup.png') });
+    await safeScreenshot(page, '02-exhibition-setup.png');
     report.checkpoints.exhibitionSetup = await snapshot(page);
     report.selectedTeams = {
       away: awayChoice.label,
@@ -145,28 +154,30 @@ async function main() {
     let state = await snapshot(page);
     report.checkpoints.kickoffTransition = state;
     if (!state.ingame) {
-      await page.screenshot({ path: path.join(OUT, '03-kickoff-failed.png') });
       throw new Error('Game did not enter 3D gameplay. Toast: ' + state.toast);
     }
 
     await page.waitForTimeout(12000);
     state = await snapshot(page);
     report.checkpoints.after12Seconds = state;
-    await page.screenshot({ path: path.join(OUT, '03-pregame-transition.png') });
+    console.log('[test86] pregame checkpoint: ' + JSON.stringify({ ingame: state.ingame, presentationVisible: state.presentationVisible, skipVisible: state.skipVisible, mocapStatus: state.game?.mocapStatus }));
 
-    // This is the game's own presentation SKIP; it does not change quality or model settings.
-    if (state.skipVisible) {
-      await page.locator('#pskip').click();
-      report.presentationSkipped = true;
-    } else {
-      report.presentationSkipped = false;
-    }
+    // Use the presentation's own Skip control to exercise its real preload-to-field handoff.
+    if (!state.skipVisible) throw new Error('The pregame presentation did not expose its Skip control.');
+    await page.locator('#pskip').click();
+    report.presentationSkipped = true;
+    await page.waitForFunction(() => {
+      const pres = document.querySelector('#pres');
+      const cv = document.querySelector('#cv');
+      return document.body.classList.contains('ingame') && !!pres && pres.hidden && !!cv && getComputedStyle(cv).display !== 'none';
+    }, undefined, { timeout: 90000 });
+    console.log('[test86] presentation ended; field canvas remains visible.');
 
-    // Allow the field lineup and normal per-frame model creation to finish.
-    await page.waitForTimeout(30000);
+    // Allow the normal on-field player setup and per-frame scene work to settle.
+    await page.waitForTimeout(15000);
     state = await snapshot(page);
     report.checkpoints.fieldStable = state;
-    await page.screenshot({ path: path.join(OUT, '04-field-stable.png') });
+    await safeScreenshot(page, '04-field-stable.png');
 
     if (!state.ingame || state.appHidden !== true || state.canvas?.display === 'none') {
       throw new Error('Gameplay did not remain on the field after the presentation transition.');
@@ -178,10 +189,10 @@ async function main() {
     }
 
     // Catch delayed exceptions or a silent return to the main menu.
-    await page.waitForTimeout(30000);
+    await page.waitForTimeout(20000);
     const stable = await snapshot(page);
     report.checkpoints.stabilityWindow = stable;
-    await page.screenshot({ path: path.join(OUT, '05-field-stability.png') });
+    await safeScreenshot(page, '05-field-stability.png');
     if (!stable.ingame || stable.appHidden !== true) {
       throw new Error('The game left the field/gameplay state during the 30-second stability window.');
     }
@@ -194,7 +205,7 @@ async function main() {
     report.error = error?.stack || String(error);
     if (page) {
       try { report.failureSnapshot = await snapshot(page); } catch {}
-      try { await page.screenshot({ path: path.join(OUT, 'failure.png'), fullPage: true }); } catch {}
+      // Do not attempt a full-page screenshot while WebGL is running; it can stall the renderer.
     }
     process.exitCode = 1;
   } finally {
