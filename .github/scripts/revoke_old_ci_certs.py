@@ -4,7 +4,7 @@
 Each CI archive with -allowProvisioningUpdates on an ephemeral runner mints
 a new "Created via API" development certificate; Apple caps development
 certificates and builds fail when the cap is hit. This revokes only certs
-matching ALL of: development type, name exactly "Created via API", (all of them: their private keys died with the ephemeral runners). Personal and
+matching ALL of: development type, name ending "Created via API" (ASC reports "Apple Development: Created via API"), and not one of the 2 newest. Personal and
 Distribution certificates can never match. Failure only logs a warning and
 never blocks the build (always exits 0). DRY_RUN=1 logs without deleting.
 """
@@ -17,7 +17,7 @@ import tempfile
 import time
 import urllib.request
 
-KEEP_NEWEST = 0  # ephemeral runner keys are lost; keeping CI certs only eats the cap
+KEEP_NEWEST = 2
 API = "https://api.appstoreconnect.apple.com/v1/certificates"
 
 
@@ -56,7 +56,7 @@ def make_jwt(key_pem: bytes, key_id: str, issuer_id: str) -> str:
 def select_to_revoke(certs):
     """certs: list of dicts with id/name/certificateType/expirationDate."""
     ci = [c for c in certs
-          if c.get("name") == "Created via API"
+          if (c.get("name") or "").endswith("Created via API")
           and "DEVELOPMENT" in (c.get("certificateType") or "")]
     ci.sort(key=lambda c: c.get("expirationDate") or "", reverse=True)
     return ci[KEEP_NEWEST:]
