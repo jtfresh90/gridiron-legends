@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/test86-browser.yml'
       - '.github/scripts/test86-browser.cjs'
+      - 'test86/index.html'
   workflow_dispatch:
 
 concurrency:
