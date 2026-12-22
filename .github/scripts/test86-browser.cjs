@@ -120,6 +120,7 @@ async function snapshot(page) {
         + "const ppl = dbg && typeof dbg.ppl === 'function' ? dbg.ppl() : null;"
         + "const coaches = dbg && typeof dbg.coaches === 'function' ? dbg.coaches() : [];"
         + "const CH = dbg && dbg.CH ? dbg.CH : null;"
+        + "const hud = typeof window.__hud === 'function' ? window.__hud() : null;"
         + "const bodyMap = dbg && dbg.bodies ? dbg.bodies : null;"
         + "const pendingBodies = Array.isArray(window.__pendBodies) ? window.__pendBodies.length : null;"
         + "const visibleBodies = bodyMap && typeof bodyMap.values === 'function' ? [...bodyMap.values()].filter(b => b && b.root && b.root.visible).length : null;"
@@ -132,6 +133,7 @@ async function snapshot(page) {
         + "playerBodies: vi && typeof vi.bodies === 'number' ? vi.bodies : null,"
         + "pendingBodies, visibleBodies, refCount: refs.length, refModels, queuePatchLoaded,"
         + "phaseTime: state ? state.t : null, autoSnap: state ? state.auto : null, playIsKick: state && state.play ? !!state.play.isKick : null,"
+        + "meterStage: hud ? hud.meter : null, meterHidden: hud ? hud.mtrH : null,"
         + "entitiesWithViews: ents.filter(e => !!e.view).length,"
         + "entitiesWithVisibleViews: ents.filter(e => !!(e.view && e.view.root && e.view.root.visible)).length,"
         + "preloadQueue: vi && typeof vi.preQ === 'number' ? vi.preQ : null,"
@@ -290,11 +292,15 @@ async function main() {
     const meter = page.locator('#mtr');
     if (await meter.isVisible().catch(() => false)) {
       console.log('[test86] completing kickoff power and accuracy meters.');
-      await meter.click({ noWaitAfter: true });
-      await page.waitForTimeout(700);
-      await meter.click({ noWaitAfter: true });
-      await page.waitForTimeout(1200);
+      for (let tap = 0; tap < 4; tap++) {
+        const stage = await page.evaluate(() => typeof window.__hud === 'function' ? window.__hud().meter : null);
+        if (!stage) break;
+        await meter.click({ noWaitAfter: true, force: true });
+        await page.waitForTimeout(900);
+      }
     }
+    const meterStage = await page.evaluate(() => typeof window.__hud === 'function' ? window.__hud().meter : null);
+    if (meterStage) throw new Error('Kickoff meter did not complete after taps; stage=' + meterStage);
     console.log('[test86] full kickoff lineup is active: ' + kickoffState.game.activeEntities + ' entities.');
     await page.waitForFunction(() => Array.isArray(window.__pendBodies) && window.__pendBodies.length === 0,
       undefined, { timeout: 30000, polling: 250 });
