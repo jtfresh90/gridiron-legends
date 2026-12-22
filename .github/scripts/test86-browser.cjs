@@ -57,27 +57,22 @@ async function captureSidelineViews(page) {
       if (!d || !d.T || !d.scn || !d.rnd || !d.cam) throw new Error('Game scene/camera diagnostics unavailable.');
       const T = d.T, scene = d.scn(), renderer = d.rnd(), originalCamera = d.cam;
       const canvas = renderer.domElement;
-      const W = 53.3, L = 100;
-      const width = canvas.width, height = canvas.height;
-      const positions = [];
-      for (const side of [-1, 1]) {
-        for (const z of [L * .40, L * .60]) {
-          positions.push({
-            name:(side < 0 ? 'away' : 'home') + '-sideline-' + Math.round(z),
-            x:side * (W / 2 + 18), y:6.2, z:-z,
-            tx:side * (W / 2 + 4), ty:1.1, tz:-z
-          });
-        }
-      }
+      const W = 53.3;
+      const originalWidth = canvas.width, originalHeight = canvas.height;
+      const positions = [
+        {name:'away-sideline-close',x:-(W/2+14),y:4.5,z:-50,tx:-(W/2+4),ty:1.1,tz:-50},
+        {name:'home-sideline-close',x:W/2+14,y:4.5,z:-50,tx:W/2+4,ty:1.1,tz:-50}
+      ];
       const out = [];
       const oldTarget = renderer.getRenderTarget();
       const oldScissorTest = renderer.getScissorTest();
       try {
+        renderer.setSize(960, 600, false);
         renderer.setRenderTarget(null);
         renderer.setScissorTest(false);
-        renderer.setViewport(0, 0, width, height);
+        renderer.setViewport(0, 0, 960, 600);
         for (const p of positions) {
-          const camera = new T.PerspectiveCamera(75, width / height, .1, 1200);
+          const camera = new T.PerspectiveCamera(55, 960 / 600, .1, 1200);
           camera.position.set(p.x, p.y, p.z);
           camera.lookAt(p.tx, p.ty, p.tz);
           camera.updateProjectionMatrix();
@@ -88,11 +83,12 @@ async function captureSidelineViews(page) {
         }
       } finally {
         renderer.setRenderTarget(oldTarget);
-        renderer.setViewport(0, 0, width, height);
+        renderer.setSize(originalWidth, originalHeight, false);
+        renderer.setViewport(0, 0, originalWidth, originalHeight);
         renderer.setScissorTest(oldScissorTest);
         renderer.render(scene, originalCamera);
       }
-      return out;
+
     });
     for (const view of views) {
       if (!view.dataUrl.startsWith('data:image/png;base64,')) throw new Error('Invalid PNG for ' + view.name);
@@ -124,10 +120,17 @@ async function snapshot(page) {
         + "const ppl = dbg && typeof dbg.ppl === 'function' ? dbg.ppl() : null;"
         + "const coaches = dbg && typeof dbg.coaches === 'function' ? dbg.coaches() : [];"
         + "const CH = dbg && dbg.CH ? dbg.CH : null;"
+        + "const bodyMap = dbg && dbg.bodies ? dbg.bodies : null;"
+        + "const pendingBodies = Array.isArray(window.__pendBodies) ? window.__pendBodies.length : null;"
+        + "const visibleBodies = bodyMap && typeof bodyMap.values === 'function' ? [...bodyMap.values()].filter(b => b && b.root && b.root.visible).length : null;"
+        + "const refs = state && Array.isArray(state.refs) ? state.refs : [];"
         + "return {rendererReady: v ? !!v.ok : null,"
         + "mocapReady: v ? !!v.mocapReady : null,"
         + "mocapStatus: v ? v.mocapStatus : null,"
         + "playerBodies: vi && typeof vi.bodies === 'number' ? vi.bodies : null,"
+        + "pendingBodies, visibleBodies, refCount: refs.length,"
+        + "entitiesWithViews: ents.filter(e => !!e.view).length,"
+        + "entitiesWithVisibleViews: ents.filter(e => !!(e.view && e.view.root && e.view.root.visible)).length,"
         + "preloadQueue: vi && typeof vi.preQ === 'number' ? vi.preQ : null,"
         + "sideStage: vi ? vi.sideStage : null, sideDone: vi ? vi.sideDone : null,"
         + "activeEntities: ents.length,"
