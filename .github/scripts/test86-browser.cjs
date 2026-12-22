@@ -124,12 +124,13 @@ async function snapshot(page) {
         + "const pendingBodies = Array.isArray(window.__pendBodies) ? window.__pendBodies.length : null;"
         + "const visibleBodies = bodyMap && typeof bodyMap.values === 'function' ? [...bodyMap.values()].filter(b => b && b.root && b.root.visible).length : null;"
         + "const refs = state && Array.isArray(state.refs) ? state.refs : [];"
+        + "const queuePatchLoaded = [...document.scripts].some(x => x.textContent.includes('while(window.__pendBodies.length&&_n<2){'));"
         + "const refModels = refs.map(e => {const b=bodyMap && bodyMap.get('r'+e.rp.id);return {id:e.rp.id,rp:!!(b&&b.rp),skinned:!!(b&&b.skinned),cap:!!(b&&b.cap),capVisible:!!(b&&b.cap&&b.cap.visible),headTop:!!(b&&b.headTop),rootVisible:!!(b&&b.root&&b.root.visible)};});"
         + "return {rendererReady: v ? !!v.ok : null,"
         + "mocapReady: v ? !!v.mocapReady : null,"
         + "mocapStatus: v ? v.mocapStatus : null,"
         + "playerBodies: vi && typeof vi.bodies === 'number' ? vi.bodies : null,"
-        + "pendingBodies, visibleBodies, refCount: refs.length, refModels,"
+        + "pendingBodies, visibleBodies, refCount: refs.length, refModels, queuePatchLoaded,"
         + "phaseTime: state ? state.t : null, autoSnap: state ? state.auto : null, playIsKick: state && state.play ? !!state.play.isKick : null,"
         + "entitiesWithViews: ents.filter(e => !!e.view).length,"
         + "entitiesWithVisibleViews: ents.filter(e => !!(e.view && e.view.root && e.view.root.visible)).length,"
@@ -270,8 +271,10 @@ async function main() {
     }, undefined, { timeout: 90000, polling: 1000 });
     console.log('[test86] presentation ended; field canvas remains visible.');
     // Inspect sideline assets before kickoff populates the field with the full active player lineup.
-    console.log('[test86] capturing both sideline model groups.');
-    await captureSidelineViews(page);
+    if (process.env.CAPTURE_SIDELINES === '1') {
+      console.log('[test86] capturing both sideline model groups.');
+      await captureSidelineViews(page);
+    }
 
     // Complete the actual kickoff choice; the game intentionally has no player entities until this is made.
     const kickDeep = page.locator('#sheet .pc').filter({ hasText: 'Kick deep' }).first();
@@ -312,6 +315,7 @@ async function main() {
     if (typeof state.game?.activeEntities !== 'number' || state.game.activeEntities < 22) {
       throw new Error('Expected the full 22 active on-field players; observed ' + state.game?.activeEntities + ' entities. Body cache=' + state.game?.playerBodies + '.');
     }
+    if (!state.game.queuePatchLoaded) throw new Error('The deployed game did not include the guaranteed player-body queue fix.');
     if (state.game.pendingBodies !== 0 || state.game.entitiesWithVisibleViews < 22) {
       throw new Error('Not all 22 player models are visible: pending=' + state.game.pendingBodies + ', visible=' + state.game.entitiesWithVisibleViews + '/22.');
     }
