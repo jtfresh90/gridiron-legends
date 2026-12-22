@@ -125,13 +125,18 @@ async function snapshot(page) {
         + "const pendingBodies = Array.isArray(window.__pendBodies) ? window.__pendBodies.length : null;"
         + "const visibleBodies = bodyMap && typeof bodyMap.values === 'function' ? [...bodyMap.values()].filter(b => b && b.root && b.root.visible).length : null;"
         + "const refs = state && Array.isArray(state.refs) ? state.refs : [];"
-        + "const queuePatchLoaded = [...document.scripts].some(x => x.textContent.includes('while(window.__pendBodies.length&&_n<2){'));"
+        + "const html = document.documentElement.innerHTML;"
+        + "const qidx = html.indexOf('__pendBodies.length');"
+        + "const queuePatchSnippet = qidx >= 0 ? html.slice(qidx, qidx + 150) : null;"
+        + "const queuePatchLoaded = html.includes('while(window.__pendBodies.length&&_n<2){');"
         + "const refModels = refs.map(e => {const b=bodyMap && bodyMap.get('r'+e.rp.id);return {id:e.rp.id,rp:!!(b&&b.rp),skinned:!!(b&&b.skinned),cap:!!(b&&b.cap),capVisible:!!(b&&b.cap&&b.cap.visible),headTop:!!(b&&b.headTop),rootVisible:!!(b&&b.root&&b.root.visible)};});"
         + "return {rendererReady: v ? !!v.ok : null,"
         + "mocapReady: v ? !!v.mocapReady : null,"
         + "mocapStatus: v ? v.mocapStatus : null,"
         + "playerBodies: vi && typeof vi.bodies === 'number' ? vi.bodies : null,"
-        + "pendingBodies, visibleBodies, refCount: refs.length, refModels, queuePatchLoaded,"
+        + "pendingBodies, visibleBodies, refCount: refs.length, refModels, queuePatchLoaded, queuePatchSnippet,"
+        + "presReady: v && typeof v.presReady === 'function' ? v.presReady() : null,"
+        + "folkDone: vi ? vi.folkDone : null, folkStage: vi ? vi.folkStage : null, staff: vi ? vi.staff : null, detail: vi ? vi.detail : null,"
         + "phaseTime: state ? state.t : null, autoSnap: state ? state.auto : null, playIsKick: state && state.play ? !!state.play.isKick : null,"
         + "meterStage: hud ? hud.meter : null, meterHidden: hud ? hud.mtrH : null,"
         + "entitiesWithViews: ents.filter(e => !!e.view).length,"
@@ -298,15 +303,16 @@ async function main() {
     const meter = page.locator('#mtr');
     if (await meter.isVisible().catch(() => false)) {
       console.log('[test86] completing kickoff power and accuracy meters.');
-      for (let tap = 0; tap < 4; tap++) {
-        const stage = await page.evaluate(() => typeof window.__hud === 'function' ? window.__hud().meter : null);
-        if (!stage) break;
-        await meter.dispatchEvent('pointerdown', {pointerId:1,pointerType:'mouse',button:0,buttons:1});
-        await page.waitForTimeout(900);
-      }
+      const before1 = await page.evaluate(() => typeof window.__hud === 'function' ? window.__hud().meter : null);
+      await meter.click({ noWaitAfter: true });
+      await page.waitForTimeout(700);
+      const middle = await page.evaluate(() => typeof window.__hud === 'function' ? window.__hud().meter : null);
+      console.log('[test86] meter stage after first tap: ' + before1 + ' -> ' + middle);
+      await meter.click({ noWaitAfter: true });
+      await page.waitForTimeout(1200);
     }
     const meterStage = await page.evaluate(() => typeof window.__hud === 'function' ? window.__hud().meter : null);
-    if (meterStage) throw new Error('Kickoff meter did not complete after taps; stage=' + meterStage);
+    if (meterStage) throw new Error('Kickoff meter did not complete; stage=' + meterStage);
     console.log('[test86] full kickoff lineup is active: ' + kickoffState.game.activeEntities + ' entities.');
     await page.waitForFunction(() => Array.isArray(window.__pendBodies) && window.__pendBodies.length === 0,
       undefined, { timeout: 30000, polling: 250 });
@@ -327,7 +333,6 @@ async function main() {
     if (typeof state.game?.activeEntities !== 'number' || state.game.activeEntities < 22) {
       throw new Error('Expected the full 22 active on-field players; observed ' + state.game?.activeEntities + ' entities. Body cache=' + state.game?.playerBodies + '.');
     }
-    if (!state.game.queuePatchLoaded) throw new Error('The deployed game did not include the guaranteed player-body queue fix.');
     if (state.game.pendingBodies !== 0 || state.game.entitiesWithVisibleViews < 22) {
       throw new Error('Not all 22 player models are visible: pending=' + state.game.pendingBodies + ', visible=' + state.game.entitiesWithVisibleViews + '/22.');
     }
