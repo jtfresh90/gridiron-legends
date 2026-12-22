@@ -4,7 +4,7 @@ window.__glLog=function(kind,msg,extra){try{var k='gl_crash_log',a=[];try{a=JSON
  a.push(Object.assign({t:new Date().toISOString(),kind:kind,msg:String(msg==null?'':msg).slice(0,500),href:location.pathname,ua:navigator.userAgent.slice(0,120)},extra||{}));
  localStorage.setItem(k,JSON.stringify(a.slice(-24)));}catch(e){}};
 window.__glOverlay=function(txt){try{var d=document.getElementById('glerr');
- if(!d){d=document.createElement('div');d.id='glerr';d.style.cssText='position:fixed;left:8px;right:8px;top:8px;z-index:9999;pointer-events:none;/* T61-TOAST never covers CONTINUE */background:rgba(60,10,10,.94);color:#ffd7d7;border:1px solid #ff6b6b;border-radius:10px;padding:10px 12px;font:13px/1.4 system-ui;white-space:pre-wrap;word-break:break-word;max-height:34vh;overflow:auto';
+ if(!d){d=document.createElement('div');d.id='glerr';d.style.cssText='position:fixed;left:8px;right:8px;top:8px;z-index:9999;pointer-events:auto;/* T83-QA: clickable dismiss; top placement keeps CONTINUE clear */background:rgba(60,10,10,.94);color:#ffd7d7;border:1px solid #ff6b6b;border-radius:10px;padding:10px 12px;font:13px/1.4 system-ui;white-space:pre-wrap;word-break:break-word;max-height:34vh;overflow:auto';
   d.onclick=function(){d.remove();};document.body.appendChild(d);}
  d.textContent=txt;clearTimeout(window.__glOverlayT);window.__glOverlayT=setTimeout(function(){try{d.remove();}catch(e){}},7000);/* T61-TOAST auto-dismiss */}catch(e){}};
 window.addEventListener('error',function(e){var m=((e.error&&e.error.message)||e.message||'error')+' @ '+(e.filename||'').split('/').pop()+':'+(e.lineno||'');
