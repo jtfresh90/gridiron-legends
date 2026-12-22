@@ -88,7 +88,7 @@ async function captureSidelineViews(page) {
         renderer.setScissorTest(oldScissorTest);
         renderer.render(scene, originalCamera);
       }
-
+      return out;
     });
     for (const view of views) {
       if (!view.dataUrl.startsWith('data:image/png;base64,')) throw new Error('Invalid PNG for ' + view.name);
@@ -124,11 +124,13 @@ async function snapshot(page) {
         + "const pendingBodies = Array.isArray(window.__pendBodies) ? window.__pendBodies.length : null;"
         + "const visibleBodies = bodyMap && typeof bodyMap.values === 'function' ? [...bodyMap.values()].filter(b => b && b.root && b.root.visible).length : null;"
         + "const refs = state && Array.isArray(state.refs) ? state.refs : [];"
+        + "const refModels = refs.map(e => {const b=bodyMap && bodyMap.get('r'+e.rp.id);return {id:e.rp.id,rp:!!(b&&b.rp),skinned:!!(b&&b.skinned),cap:!!(b&&b.cap),capVisible:!!(b&&b.cap&&b.cap.visible),headTop:!!(b&&b.headTop),rootVisible:!!(b&&b.root&&b.root.visible)};});
         + "return {rendererReady: v ? !!v.ok : null,"
         + "mocapReady: v ? !!v.mocapReady : null,"
         + "mocapStatus: v ? v.mocapStatus : null,"
         + "playerBodies: vi && typeof vi.bodies === 'number' ? vi.bodies : null,"
-        + "pendingBodies, visibleBodies, refCount: refs.length,"
+        + "pendingBodies, visibleBodies, refCount: refs.length, refModels,"
+        + "phaseTime: state ? state.t : null, autoSnap: state ? state.auto : null, playIsKick: state && state.play ? !!state.play.isKick : null,"
         + "entitiesWithViews: ents.filter(e => !!e.view).length,"
         + "entitiesWithVisibleViews: ents.filter(e => !!(e.view && e.view.root && e.view.root.visible)).length,"
         + "preloadQueue: vi && typeof vi.preQ === 'number' ? vi.preQ : null,"
@@ -291,6 +293,9 @@ async function main() {
       await page.waitForTimeout(1200);
     }
     console.log('[test86] full kickoff lineup is active: ' + kickoffState.game.activeEntities + ' entities.');
+    await page.waitForFunction(() => Array.isArray(window.__pendBodies) && window.__pendBodies.length === 0,
+      undefined, { timeout: 30000, polling: 250 });
+    console.log('[test86] all active player models have been built.');
 
     // Allow the normal on-field player setup and per-frame scene work to settle.
     console.log('[test86] field canvas visible; waiting for full field/player setup.');
