@@ -295,7 +295,7 @@ async function main() {
       for (let tap = 0; tap < 4; tap++) {
         const stage = await page.evaluate(() => typeof window.__hud === 'function' ? window.__hud().meter : null);
         if (!stage) break;
-        await meter.click({ noWaitAfter: true, force: true });
+        await meter.dispatchEvent('pointerdown', {pointerId:1,pointerType:'mouse',button:0,buttons:1});
         await page.waitForTimeout(900);
       }
     }
