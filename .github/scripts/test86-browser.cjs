@@ -42,11 +42,17 @@ async function snapshot(page) {
         + "const g = typeof G === 'undefined' ? null : G;"
         + "const runningNow = typeof running === 'undefined' ? null : running;"
         + "const state = g && typeof g.state === 'function' ? g.state() : null;"
+        + "const dbg = v && typeof v._dbg === 'function' ? v._dbg() : null;"
+        + "const bodyMap = dbg && dbg.bodies;"
+        + "const scene = dbg && typeof dbg.scn === 'function' ? dbg.scn() : null;"
+        + "let sceneMeshes = 0, sceneSkinnedMeshes = 0, sceneInstancedMeshes = 0;"
+        + "if(scene) scene.traverse(o => {if(o.isMesh)sceneMeshes++;if(o.isSkinnedMesh)sceneSkinnedMeshes++;if(o.isInstancedMesh)sceneInstancedMeshes++;});"
         + "return {rendererReady: v ? !!v.ok : null,"
         + "mocapReady: v ? !!v.mocapReady : null,"
         + "mocapStatus: v ? v.mocapStatus : null,"
-        + "playerBodies: v && v.bodies && typeof v.bodies.size === 'number' ? v.bodies.size : null,"
-        + "sceneChildren: v && v.scene && v.scene.children ? v.scene.children.length : null,"
+        + "playerBodies: bodyMap && typeof bodyMap.size === 'number' ? bodyMap.size : null,"
+        + "sceneChildren: scene && scene.children ? scene.children.length : null,"
+        + "sceneMeshes, sceneSkinnedMeshes, sceneInstancedMeshes,"
         + "gameRunning: runningNow, gameOver: state ? !!state.over : null,"
         + "presentationStep: typeof PR !== 'undefined' && PR ? PR.i : null};"
         + "})()");
@@ -184,7 +190,8 @@ async function main() {
     }
     if (state.game?.rendererReady === false) throw new Error('3D renderer reports not ready in gameplay.');
     if (state.game?.mocapReady === false) throw new Error('Motion-capture player model pipeline did not finish loading.');
-    if (typeof state.game?.playerBodies === 'number' && state.game.playerBodies < 22) {
+    if (typeof state.game?.playerBodies !== 'number') throw new Error('Could not inspect the live player-body map after presentation; player-count verification is incomplete.');
+    if (state.game.playerBodies < 22) {
       throw new Error('Expected at least 22 player bodies on the field; observed ' + state.game.playerBodies + '.');
     }
 
