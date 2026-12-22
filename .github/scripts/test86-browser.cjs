@@ -42,6 +42,10 @@ async function snapshot(page) {
         + "const g = typeof G === 'undefined' ? null : G;"
         + "const runningNow = typeof running === 'undefined' ? null : running;"
         + "const state = g && typeof g.state === 'function' ? g.state() : null;"
+        + "const ents = state && Array.isArray(state.ents) ? state.ents : [];"
+        + "const visibleBodies = bodyMap && typeof bodyMap.values === 'function' ? [...bodyMap.values()].filter(b => b && b.root && b.root.visible).length : null;"
+        + "const pendingBodies = typeof window.__pendBodies !== 'undefined' && window.__pendBodies ? window.__pendBodies.length : null;"
+        + "const entityTeams = ents.reduce((a,e) => {const k=String(e.team);a[k]=(a[k]||0)+1;return a;}, {});"
         + "const dbg = v && typeof v._dbg === 'function' ? v._dbg() : null;"
         + "const bodyMap = dbg && dbg.bodies;"
         + "const scene = dbg && typeof dbg.scn === 'function' ? dbg.scn() : null;"
@@ -51,6 +55,7 @@ async function snapshot(page) {
         + "mocapStatus: v ? v.mocapStatus : null,"
         + "playerBodies: bodyMap && typeof bodyMap.size === 'number' ? bodyMap.size : null,"
         + "sceneChildren: scene && scene.children ? scene.children.length : null,"
+        + "entityCount: ents.length, entityTeams, visibleBodies, pendingBodies,"
         + "gameRunning: runningNow, gameOver: state ? !!state.over : null,"
         + "presentationStep: typeof PR !== 'undefined' && PR ? PR.i : null};"
         + "})()");
