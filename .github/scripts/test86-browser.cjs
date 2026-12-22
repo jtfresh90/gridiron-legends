@@ -63,14 +63,14 @@ async function captureSidelineViews(page) {
         for (const z of [L * .28, L * .72]) {
           positions.push({
             name: (side < 0 ? 'away' : 'home') + '-sideline-' + Math.round(z),
-            x: side * (W / 2 + 18), y: 6.2, z,
-            tx: side * (W / 2 + 4), ty: 1.1, tz: z
+            x: side * (W / 2 + 18), y: 6.2, z: -z,
+            tx: side * (W / 2 + 4), ty: 1.1, tz: -z
           });
         }
       }
       positions.push(
         {name:'near-endzone-photographers',x:0,y:6.5,z:-EZ-11,tx:0,ty:1.2,tz:-EZ-2},
-        {name:'far-endzone-photographers',x:0,y:6.5,z:L+EZ+11,tx:0,ty:1.2,tz:L+EZ+2}
+        {name:'far-endzone-photographers',x:0,y:6.5,z:-(L+EZ+11),tx:0,ty:1.2,tz:-(L+EZ+2)}
       );
       const out = [];
       const oldTarget = renderer.getRenderTarget();
@@ -271,7 +271,6 @@ async function main() {
     await page.waitForTimeout(15000);
     state = await snapshot(page);
     report.checkpoints.fieldStable = state;
-    await captureGameCanvas(page, '04-field-canvas.png');
     await captureSidelineViews(page);
 
     if (!state.ingame || state.appHidden !== true || state.canvas?.display === 'none') {
