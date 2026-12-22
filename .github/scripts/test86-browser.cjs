@@ -135,7 +135,8 @@ async function snapshot(page) {
         + "entityRoles: ents.reduce((a,e) => {const k=String(e.role);a[k]=(a[k]||0)+1;return a;}, {}),"
         + "sidelinePeople: ppl, fabSideline: window.__fab77 || null,"
         + "characterOpt: CH ? !!CH.opt : null, characterReady: CH ? !!CH.ready : null, mocapEnabled: v ? !!v.mocap : null,"
-        + "coachModels: coaches.map(c => ({kind:c.kind,head:!!c.head,hat:!!c.hat,hatVisible:!!(c.hat&&c.hat.visible),headset:!!c.hs,headsetAttached:!!c.hsOn,rootVisible:!!(c.B&&c.B.root&&c.B.root.visible)})),
+        + "coachModels: coaches.map(c => ({kind:c.kind,head:!!c.head,hat:!!c.hat,hatVisible:!!(c.hat&&c.hat.visible),headset:!!c.hs,headsetAttached:!!c.hsOn,rootVisible:!!(c.B&&c.B.root&&c.B.root.visible)})),"
+
         + "phase: state ? state.phase : null, gameOver: state ? !!state.over : null,"
         + "presentationStep: typeof PR !== 'undefined' && PR ? PR.i : null};"
         + "})()");
