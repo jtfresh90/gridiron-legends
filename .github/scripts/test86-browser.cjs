@@ -256,6 +256,9 @@ async function main() {
       return document.body.classList.contains('ingame') && !!pres && pres.hidden && !!cv && getComputedStyle(cv).display !== 'none';
     }, undefined, { timeout: 90000, polling: 1000 });
     console.log('[test86] presentation ended; field canvas remains visible.');
+    // Inspect sideline assets before kickoff populates the field with the full active player lineup.
+    console.log('[test86] capturing both sideline model groups.');
+    await captureSidelineViews(page);
 
     // Complete the actual kickoff choice; the game intentionally has no player entities until this is made.
     const kickDeep = page.locator('#sheet .pc').filter({ hasText: 'Kick deep' }).first();
@@ -286,7 +289,6 @@ async function main() {
     await page.waitForTimeout(15000);
     state = await snapshot(page);
     report.checkpoints.fieldStable = state;
-    await captureSidelineViews(page);
 
     if (!state.ingame || state.appHidden !== true || state.canvas?.display === 'none') {
       throw new Error('Gameplay did not remain on the field after the presentation transition.');
