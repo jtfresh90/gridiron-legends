@@ -58,22 +58,26 @@ async function captureSidelineViews(page) {
       const T = d.T, scene = d.scn(), renderer = d.rnd(), originalCamera = d.cam;
       const canvas = renderer.domElement;
       const W = 53.3, L = 100;
-      const originalWidth = canvas.width, originalHeight = canvas.height;
-      const positions = [
-        {name:'away-sideline',x:-(W/2+30),y:8.5,z:-L/2,tx:-(W/2+4),ty:1.1,tz:-L/2},
-        {name:'home-sideline',x:W/2+30,y:8.5,z:-L/2,tx:W/2+4,ty:1.1,tz:-L/2}
-      ];
+      const width = canvas.width, height = canvas.height;
+      const positions = [];
+      for (const side of [-1, 1]) {
+        for (const z of [L * .40, L * .60]) {
+          positions.push({
+            name:(side < 0 ? 'away' : 'home') + '-sideline-' + Math.round(z),
+            x:side * (W / 2 + 18), y:6.2, z:-z,
+            tx:side * (W / 2 + 4), ty:1.1, tz:-z
+          });
+        }
+      }
       const out = [];
       const oldTarget = renderer.getRenderTarget();
       const oldScissorTest = renderer.getScissorTest();
       try {
-        // Diagnostic-only downsample: game settings and live renderer quality are restored immediately.
-        renderer.setSize(960, 600, false);
         renderer.setRenderTarget(null);
         renderer.setScissorTest(false);
-        renderer.setViewport(0, 0, 960, 600);
+        renderer.setViewport(0, 0, width, height);
         for (const p of positions) {
-          const camera = new T.PerspectiveCamera(75, 960 / 600, .1, 1200);
+          const camera = new T.PerspectiveCamera(75, width / height, .1, 1200);
           camera.position.set(p.x, p.y, p.z);
           camera.lookAt(p.tx, p.ty, p.tz);
           camera.updateProjectionMatrix();
@@ -84,12 +88,11 @@ async function captureSidelineViews(page) {
         }
       } finally {
         renderer.setRenderTarget(oldTarget);
-        renderer.setSize(originalWidth, originalHeight, false);
-        renderer.setViewport(0, 0, originalWidth, originalHeight);
+        renderer.setViewport(0, 0, width, height);
         renderer.setScissorTest(oldScissorTest);
         renderer.render(scene, originalCamera);
       }
-      return out;
+
     });
     for (const view of views) {
       if (!view.dataUrl.startsWith('data:image/png;base64,')) throw new Error('Invalid PNG for ' + view.name);
@@ -266,23 +269,20 @@ async function main() {
       console.log('[test86] choosing Kick deep to populate the kickoff lineup.');
       await kickDeep.click({ noWaitAfter: true });
     }
-    await page.waitForFunction(() => {
-      const m = document.querySelector('#mtr');
-      const s = typeof G !== 'undefined' && G.state ? G.state() : null;
-      return (!!m && !m.hidden) || !!(s && Array.isArray(s.ents) && s.ents.length >= 22);
-    }, undefined, { timeout: 45000, polling: 500 });
+    await page.waitForTimeout(1200);
+    let kickoffState = await snapshot(page);
+    if (typeof kickoffState.game?.activeEntities !== 'number' || kickoffState.game.activeEntities < 22) {
+      throw new Error('Kickoff selection did not create the full 22-player lineup; observed ' + kickoffState.game?.activeEntities + '.');
+    }
     const meter = page.locator('#mtr');
     if (await meter.isVisible().catch(() => false)) {
       console.log('[test86] completing kickoff power and accuracy meters.');
-      await meter.click();
+      await meter.click({ noWaitAfter: true });
       await page.waitForTimeout(700);
-      await meter.click();
+      await meter.click({ noWaitAfter: true });
+      await page.waitForTimeout(1200);
     }
-    await page.waitForFunction(() => {
-      const s = typeof G !== 'undefined' && G.state ? G.state() : null;
-      return !!(s && Array.isArray(s.ents) && s.ents.length >= 22);
-    }, undefined, { timeout: 45000, polling: 500 });
-    console.log('[test86] full kickoff lineup is active.');
+    console.log('[test86] full kickoff lineup is active: ' + kickoffState.game.activeEntities + ' entities.');
 
     // Allow the normal on-field player setup and per-frame scene work to settle.
     console.log('[test86] field canvas visible; waiting for full field/player setup.');
