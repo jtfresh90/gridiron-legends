@@ -60,7 +60,7 @@ async function captureSidelineViews(page) {
       const W = 53.3, L = 100, EZ = 10;
       const positions = [];
       for (const side of [-1, 1]) {
-        for (const z of [L * .28, L * .72]) {
+        for (const z of [L * .40, L * .60]) {
           positions.push({
             name: (side < 0 ? 'away' : 'home') + '-sideline-' + Math.round(z),
             x: side * (W / 2 + 18), y: 6.2, z: -z,
@@ -68,10 +68,6 @@ async function captureSidelineViews(page) {
           });
         }
       }
-      positions.push(
-        {name:'near-endzone-photographers',x:0,y:6.5,z:-EZ-11,tx:0,ty:1.2,tz:-EZ-2},
-        {name:'far-endzone-photographers',x:0,y:6.5,z:-(L+EZ+11),tx:0,ty:1.2,tz:-(L+EZ+2)}
-      );
       const out = [];
       const oldTarget = renderer.getRenderTarget();
       const oldViewport = renderer.getViewport(new T.Vector4());
@@ -82,7 +78,7 @@ async function captureSidelineViews(page) {
         renderer.setScissorTest(false);
         renderer.setViewport(0, 0, canvas.width, canvas.height);
         for (const p of positions) {
-          const camera = new T.PerspectiveCamera(55, canvas.width / canvas.height, .1, 1200);
+          const camera = new T.PerspectiveCamera(70, canvas.width / canvas.height, .1, 1200);
           camera.position.set(p.x, p.y, p.z);
           camera.lookAt(p.tx, p.ty, p.tz);
           camera.updateProjectionMatrix();
