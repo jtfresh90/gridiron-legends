@@ -122,6 +122,8 @@ async function snapshot(page) {
         + "const vi = v && typeof v.info === 'function' ? v.info() : null;"
         + "const dbg = v && typeof v._dbg === 'function' ? v._dbg() : null;"
         + "const ppl = dbg && typeof dbg.ppl === 'function' ? dbg.ppl() : null;"
+        + "const coaches = dbg && typeof dbg.coaches === 'function' ? dbg.coaches() : [];"
+        + "const CH = dbg && dbg.CH ? dbg.CH : null;"
         + "return {rendererReady: v ? !!v.ok : null,"
         + "mocapReady: v ? !!v.mocapReady : null,"
         + "mocapStatus: v ? v.mocapStatus : null,"
@@ -132,6 +134,8 @@ async function snapshot(page) {
         + "entitiesByTeam: ents.reduce((a,e) => {const k=String(e.team);a[k]=(a[k]||0)+1;return a;}, {}),"
         + "entityRoles: ents.reduce((a,e) => {const k=String(e.role);a[k]=(a[k]||0)+1;return a;}, {}),"
         + "sidelinePeople: ppl, fabSideline: window.__fab77 || null,"
+        + "characterOpt: CH ? !!CH.opt : null, characterReady: CH ? !!CH.ready : null, mocapEnabled: v ? !!v.mocap : null,"
+        + "coachModels: coaches.map(c => ({kind:c.kind,head:!!c.head,hat:!!c.hat,hatVisible:!!(c.hat&&c.hat.visible),headset:!!c.hs,headsetAttached:!!c.hsOn,rootVisible:!!(c.B&&c.B.root&&c.B.root.visible)})),
         + "phase: state ? state.phase : null, gameOver: state ? !!state.over : null,"
         + "presentationStep: typeof PR !== 'undefined' && PR ? PR.i : null};"
         + "})()");
