@@ -127,8 +127,8 @@ async function snapshot(page) {
         + "const refs = state && Array.isArray(state.refs) ? state.refs : [];"
         + "const html = document.documentElement.innerHTML;"
         + "const qidx = html.indexOf('__pendBodies.length');"
-        + "const queuePatchSnippet = qidx >= 0 ? html.slice(qidx, qidx + 150) : null;"
-        + "const queuePatchLoaded = html.includes('while(window.__pendBodies.length&&_n<2){');"
+        + "const queuePatchSnippet = qidx >= 0 ? html.slice(qidx, qidx + 180) : null;"
+        + "const queuePatchLoaded = html.includes('while(window.__pendBodies.length&&_n<2&&(_n===0||budLeft()>1)){');"
         + "const refModels = refs.map(e => {const b=bodyMap && bodyMap.get('r'+e.rp.id);return {id:e.rp.id,rp:!!(b&&b.rp),skinned:!!(b&&b.skinned),cap:!!(b&&b.cap),capVisible:!!(b&&b.cap&&b.cap.visible),headTop:!!(b&&b.headTop),rootVisible:!!(b&&b.root&&b.root.visible)};});"
         + "return {rendererReady: v ? !!v.ok : null,"
         + "mocapReady: v ? !!v.mocapReady : null,"
@@ -315,7 +315,7 @@ async function main() {
     if (meterStage) throw new Error('Kickoff meter did not complete; stage=' + meterStage);
     console.log('[test86] full kickoff lineup is active: ' + kickoffState.game.activeEntities + ' entities.');
     await page.waitForFunction(() => Array.isArray(window.__pendBodies) && window.__pendBodies.length === 0,
-      undefined, { timeout: 30000, polling: 250 });
+      undefined, { timeout: 60000, polling: 500 });
     console.log('[test86] all active player models have been built.');
 
     // Allow the normal on-field player setup and per-frame scene work to settle.
