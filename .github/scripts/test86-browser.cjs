@@ -50,6 +50,66 @@ async function captureGameCanvas(page, fileName) {
   }
 }
 
+async function captureSidelineViews(page) {
+  try {
+    const views = await page.evaluate(() => {
+      const d = V && typeof V._dbg === 'function' ? V._dbg() : null;
+      if (!d || !d.T || !d.scn || !d.rnd || !d.cam) throw new Error('Game scene/camera diagnostics unavailable.');
+      const T = d.T, scene = d.scn(), renderer = d.rnd(), originalCamera = d.cam;
+      const canvas = renderer.domElement;
+      const W = 53.3, L = 100, EZ = 10;
+      const positions = [];
+      for (const side of [-1, 1]) {
+        for (const z of [L * .28, L * .72]) {
+          positions.push({
+            name: (side < 0 ? 'away' : 'home') + '-sideline-' + Math.round(z),
+            x: side * (W / 2 + 18), y: 6.2, z,
+            tx: side * (W / 2 + 4), ty: 1.1, tz: z
+          });
+        }
+      }
+      const out = [];
+      const oldTarget = renderer.getRenderTarget();
+      const oldViewport = renderer.getViewport(new T.Vector4());
+      const oldScissor = renderer.getScissor(new T.Vector4());
+      const oldScissorTest = renderer.getScissorTest();
+      try {
+        renderer.setRenderTarget(null);
+        renderer.setScissorTest(false);
+        renderer.setViewport(0, 0, canvas.width, canvas.height);
+        for (const p of positions) {
+          const camera = new T.PerspectiveCamera(55, canvas.width / canvas.height, .1, 1200);
+          camera.position.set(p.x, p.y, p.z);
+          camera.lookAt(p.tx, p.ty, p.tz);
+          camera.updateProjectionMatrix();
+          renderer.render(scene, camera);
+          const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+          if (gl) gl.finish();
+          out.push({name:p.name, dataUrl:canvas.toDataURL('image/png')});
+        }
+      } finally {
+        renderer.setRenderTarget(oldTarget);
+        renderer.setViewport(oldViewport);
+        renderer.setScissor(oldScissor);
+        renderer.setScissorTest(oldScissorTest);
+        renderer.render(scene, originalCamera);
+      }
+      return out;
+    });
+    for (const view of views) {
+      if (!view.dataUrl.startsWith('data:image/png;base64,')) throw new Error('Invalid PNG for ' + view.name);
+      const fileName = 'sideline-' + view.name + '.png';
+      fs.writeFileSync(path.join(OUT, fileName), Buffer.from(view.dataUrl.split(',')[1], 'base64'));
+      (report.screenshots || (report.screenshots = [])).push(fileName);
+    }
+    report.sidelineCameraViews = views.map(v => v.name);
+    return true;
+  } catch (error) {
+    (report.screenshotWarnings || (report.screenshotWarnings = [])).push('sideline camera views: ' + String(error.message || error));
+    return false;
+  }
+}
+
 async function snapshot(page) {
   return page.evaluate(() => {
     const cv = document.querySelector('#cv');
@@ -200,6 +260,7 @@ async function main() {
     state = await snapshot(page);
     report.checkpoints.fieldStable = state;
     await captureGameCanvas(page, '04-field-canvas.png');
+    await captureSidelineViews(page);
 
     if (!state.ingame || state.appHidden !== true || state.canvas?.display === 'none') {
       throw new Error('Gameplay did not remain on the field after the presentation transition.');
