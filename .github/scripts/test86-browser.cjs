@@ -138,7 +138,7 @@ async function snapshot(page) {
         + "entitiesByTeam: ents.reduce((a,e) => {const k=String(e.team);a[k]=(a[k]||0)+1;return a;}, {}),"
         + "entityRoles: ents.reduce((a,e) => {const k=String(e.role);a[k]=(a[k]||0)+1;return a;}, {}),"
         + "sidelinePeople: ppl, fabSideline: window.__fab77 || null,"
-        + "gameRunning: runningNow, gameOver: state ? !!state.over : null,"
+        + "phase: state ? state.phase : null, gameOver: state ? !!state.over : null,"
         + "presentationStep: typeof PR !== 'undefined' && PR ? PR.i : null};"
         + "})()");
     } catch (e) {
@@ -265,6 +265,30 @@ async function main() {
       return document.body.classList.contains('ingame') && !!pres && pres.hidden && !!cv && getComputedStyle(cv).display !== 'none';
     }, undefined, { timeout: 90000, polling: 1000 });
     console.log('[test86] presentation ended; field canvas remains visible.');
+
+    // Complete the actual kickoff choice; the game intentionally has no player entities until this is made.
+    const kickDeep = page.locator('#sheet .pc').filter({ hasText: 'Kick deep' }).first();
+    if (await kickDeep.isVisible().catch(() => false)) {
+      console.log('[test86] choosing Kick deep to populate the kickoff lineup.');
+      await kickDeep.click();
+    }
+    await page.waitForFunction(() => {
+      const m = document.querySelector('#mtr');
+      const s = typeof G !== 'undefined' && G.state ? G.state() : null;
+      return (!!m && !m.hidden) || !!(s && Array.isArray(s.ents) && s.ents.length >= 22);
+    }, undefined, { timeout: 45000, polling: 500 });
+    const meter = page.locator('#mtr');
+    if (await meter.isVisible().catch(() => false)) {
+      console.log('[test86] completing kickoff power and accuracy meters.');
+      await meter.click();
+      await page.waitForTimeout(700);
+      await meter.click();
+    }
+    await page.waitForFunction(() => {
+      const s = typeof G !== 'undefined' && G.state ? G.state() : null;
+      return !!(s && Array.isArray(s.ents) && s.ents.length >= 22);
+    }, undefined, { timeout: 45000, polling: 500 });
+    console.log('[test86] full kickoff lineup is active.');
 
     // Allow the normal on-field player setup and per-frame scene work to settle.
     console.log('[test86] field canvas visible; waiting for full field/player setup.');
