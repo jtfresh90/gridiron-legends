@@ -312,6 +312,12 @@ async function main() {
     if (typeof state.game?.activeEntities !== 'number' || state.game.activeEntities < 22) {
       throw new Error('Expected the full 22 active on-field players; observed ' + state.game?.activeEntities + ' entities. Body cache=' + state.game?.playerBodies + '.');
     }
+    if (state.game.pendingBodies !== 0 || state.game.entitiesWithVisibleViews < 22) {
+      throw new Error('Not all 22 player models are visible: pending=' + state.game.pendingBodies + ', visible=' + state.game.entitiesWithVisibleViews + '/22.');
+    }
+    if (state.game.refCount && state.game.refModels.some(r => !r.rp || !r.cap || !r.capVisible)) {
+      throw new Error('A referee is missing the cap-equipped RenderPeople model: ' + JSON.stringify(state.game.refModels));
+    }
 
     // Catch delayed exceptions or a silent return to the main menu.
     console.log('[test86] player pipeline checks passed; starting stability window.');
