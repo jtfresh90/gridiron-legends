@@ -1,0 +1,46 @@
+name: test86 headless browser test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/test86-browser.yml'
+      - '.github/scripts/test86-browser.cjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chromium:
+    name: Chromium gameplay smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Playwright and Chromium
+        run: |
+          mkdir -p "$RUNNER_TEMP/playwright"
+          npm install --prefix "$RUNNER_TEMP/playwright" playwright@1.58.0
+          "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: Test deployed test86 build in headless Chromium
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/playwright/node_modules"
+          node .github/scripts/test86-browser.cjs
+
+      - name: Upload screenshots and browser report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test86-headless-chromium-results
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 14
