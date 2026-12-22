@@ -68,6 +68,10 @@ async function captureSidelineViews(page) {
           });
         }
       }
+      positions.push(
+        {name:'near-endzone-photographers',x:0,y:6.5,z:-EZ-11,tx:0,ty:1.2,tz:-EZ-2},
+        {name:'far-endzone-photographers',x:0,y:6.5,z:L+EZ+11,tx:0,ty:1.2,tz:L+EZ+2}
+      );
       const out = [];
       const oldTarget = renderer.getRenderTarget();
       const oldViewport = renderer.getViewport(new T.Vector4());
@@ -120,15 +124,20 @@ async function snapshot(page) {
         + "const g = typeof G === 'undefined' ? null : G;"
         + "const runningNow = typeof running === 'undefined' ? null : running;"
         + "const state = g && typeof g.state === 'function' ? g.state() : null;"
+        + "const ents = state && Array.isArray(state.ents) ? state.ents : [];"
         + "const vi = v && typeof v.info === 'function' ? v.info() : null;"
+        + "const dbg = v && typeof v._dbg === 'function' ? v._dbg() : null;"
+        + "const ppl = dbg && typeof dbg.ppl === 'function' ? dbg.ppl() : null;"
         + "return {rendererReady: v ? !!v.ok : null,"
         + "mocapReady: v ? !!v.mocapReady : null,"
         + "mocapStatus: v ? v.mocapStatus : null,"
         + "playerBodies: vi && typeof vi.bodies === 'number' ? vi.bodies : null,"
         + "preloadQueue: vi && typeof vi.preQ === 'number' ? vi.preQ : null,"
+        + "sideStage: vi ? vi.sideStage : null, sideDone: vi ? vi.sideDone : null,"
         + "activeEntities: ents.length,"
         + "entitiesByTeam: ents.reduce((a,e) => {const k=String(e.team);a[k]=(a[k]||0)+1;return a;}, {}),"
-        + "entityRoles: ents.reduce((a,e) => {const k=String(e.role);a[k]=(a[k]||0)+1;return a;}, {}),
+        + "entityRoles: ents.reduce((a,e) => {const k=String(e.role);a[k]=(a[k]||0)+1;return a;}, {}),"
+        + "sidelinePeople: ppl, fabSideline: window.__fab77 || null,"
         + "gameRunning: runningNow, gameOver: state ? !!state.over : null,"
         + "presentationStep: typeof PR !== 'undefined' && PR ? PR.i : null};"
         + "})()");
