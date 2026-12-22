@@ -42,17 +42,12 @@ async function snapshot(page) {
         + "const g = typeof G === 'undefined' ? null : G;"
         + "const runningNow = typeof running === 'undefined' ? null : running;"
         + "const state = g && typeof g.state === 'function' ? g.state() : null;"
-        + "const ents = state && Array.isArray(state.ents) ? state.ents : [];"
-        + "const visibleBodies = bodyMap && typeof bodyMap.values === 'function' ? [...bodyMap.values()].filter(b => b && b.root && b.root.visible).length : null;"
-        + "const pendingBodies = typeof window.__pendBodies !== 'undefined' && window.__pendBodies ? window.__pendBodies.length : null;"
-        + "const entityTeams = ents.reduce((a,e) => {const k=String(e.team);a[k]=(a[k]||0)+1;return a;}, {});"
         + "const vi = v && typeof v.info === 'function' ? v.info() : null;"
         + "return {rendererReady: v ? !!v.ok : null,"
         + "mocapReady: v ? !!v.mocapReady : null,"
         + "mocapStatus: v ? v.mocapStatus : null,"
         + "playerBodies: vi && typeof vi.bodies === 'number' ? vi.bodies : null,"
         + "preloadQueue: vi && typeof vi.preQ === 'number' ? vi.preQ : null,"
-        + "entityCount: ents.length, entityTeams, pendingBodies,"
         + "gameRunning: runningNow, gameOver: state ? !!state.over : null,"
         + "presentationStep: typeof PR !== 'undefined' && PR ? PR.i : null};"
         + "})()");
@@ -154,7 +149,7 @@ async function main() {
     await page.locator('button[data-a="exstart"]').click();
     await page.waitForFunction(() => document.body.classList.contains('ingame') ||
       (document.querySelector('#toast')?.textContent || '').includes('3D engine could not start'),
-      undefined, { timeout: 150000 }
+      undefined, { timeout: 150000, polling: 1000 }
     );
 
     let state = await snapshot(page);
@@ -163,6 +158,7 @@ async function main() {
       throw new Error('Game did not enter 3D gameplay. Toast: ' + state.toast);
     }
 
+    console.log('[test86] match started; waiting for pregame presentation checkpoint.');
     await page.waitForTimeout(12000);
     state = await snapshot(page);
     report.checkpoints.after12Seconds = state;
@@ -170,16 +166,18 @@ async function main() {
 
     // Use the presentation's own Skip control to exercise its real preload-to-field handoff.
     if (!state.skipVisible) throw new Error('The pregame presentation did not expose its Skip control.');
+    console.log('[test86] pregame visible; pressing Skip.');
     await page.locator('#pskip').click();
     report.presentationSkipped = true;
     await page.waitForFunction(() => {
       const pres = document.querySelector('#pres');
       const cv = document.querySelector('#cv');
       return document.body.classList.contains('ingame') && !!pres && pres.hidden && !!cv && getComputedStyle(cv).display !== 'none';
-    }, undefined, { timeout: 90000 });
+    }, undefined, { timeout: 90000, polling: 1000 });
     console.log('[test86] presentation ended; field canvas remains visible.');
 
     // Allow the normal on-field player setup and per-frame scene work to settle.
+    console.log('[test86] field canvas visible; waiting for full field/player setup.');
     await page.waitForTimeout(15000);
     state = await snapshot(page);
     report.checkpoints.fieldStable = state;
@@ -196,6 +194,7 @@ async function main() {
     }
 
     // Catch delayed exceptions or a silent return to the main menu.
+    console.log('[test86] player pipeline checks passed; starting stability window.');
     await page.waitForTimeout(20000);
     const stable = await snapshot(page);
     report.checkpoints.stabilityWindow = stable;
