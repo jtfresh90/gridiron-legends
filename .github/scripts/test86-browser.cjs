@@ -264,12 +264,18 @@ async function main() {
     // Use the presentation's own Skip control to exercise its real preload-to-field handoff.
     if (!state.skipVisible) throw new Error('The pregame presentation did not expose its Skip control.');
     console.log('[test86] pregame visible; pressing Skip.');
-    await page.locator('#pskip').click({ noWaitAfter: true });
+    await page.evaluate(() => {
+      const button = document.querySelector('#pskip');
+      if (!button) throw new Error('Presentation Skip button is missing.');
+      button.click();
+    });
     report.presentationSkipped = true;
     await page.waitForFunction(() => {
       const pres = document.querySelector('#pres');
       const cv = document.querySelector('#cv');
-      return document.body.classList.contains('ingame') && !!pres && pres.hidden && !!cv && getComputedStyle(cv).display !== 'none';
+      const hud = typeof window.__hud === 'function' ? window.__hud() : null;
+      return document.body.classList.contains('ingame') && !!pres && pres.hidden && !!cv &&
+        getComputedStyle(cv).display !== 'none' && !!hud && !hud.PR;
     }, undefined, { timeout: 90000, polling: 1000 });
     console.log('[test86] presentation ended; field canvas remains visible.');
     // Inspect sideline assets before kickoff populates the field with the full active player lineup.
