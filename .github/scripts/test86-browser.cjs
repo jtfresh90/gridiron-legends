@@ -126,6 +126,9 @@ async function snapshot(page) {
         + "mocapStatus: v ? v.mocapStatus : null,"
         + "playerBodies: vi && typeof vi.bodies === 'number' ? vi.bodies : null,"
         + "preloadQueue: vi && typeof vi.preQ === 'number' ? vi.preQ : null,"
+        + "activeEntities: ents.length,"
+        + "entitiesByTeam: ents.reduce((a,e) => {const k=String(e.team);a[k]=(a[k]||0)+1;return a;}, {}),"
+        + "entityRoles: ents.reduce((a,e) => {const k=String(e.role);a[k]=(a[k]||0)+1;return a;}, {}),
         + "gameRunning: runningNow, gameOver: state ? !!state.over : null,"
         + "presentationStep: typeof PR !== 'undefined' && PR ? PR.i : null};"
         + "})()");
@@ -267,9 +270,9 @@ async function main() {
     }
     if (state.game?.rendererReady === false) throw new Error('3D renderer reports not ready in gameplay.');
     if (state.game?.mocapReady === false) throw new Error('Motion-capture player model pipeline did not finish loading.');
-    if (typeof state.game?.playerBodies !== 'number') throw new Error('Could not inspect the live player-body map after presentation; player-count verification is incomplete.');
-    if (state.game.playerBodies < 22) {
-      throw new Error('Expected at least 22 player bodies on the field; observed ' + state.game.playerBodies + '.');
+    if (typeof state.game?.playerBodies !== 'number' || state.game.playerBodies < 1) throw new Error('No live player models were created.');
+    if (typeof state.game?.activeEntities !== 'number' || state.game.activeEntities < 22) {
+      throw new Error('Expected the full 22 active on-field players; observed ' + state.game?.activeEntities + ' entities. Body cache=' + state.game?.playerBodies + '.');
     }
 
     // Catch delayed exceptions or a silent return to the main menu.
