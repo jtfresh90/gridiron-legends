@@ -139,7 +139,7 @@ async function main() {
     await page.locator('button[data-a="exstart"]').click();
     await page.waitForFunction(() => document.body.classList.contains('ingame') ||
       (document.querySelector('#toast')?.textContent || '').includes('3D engine could not start'),
-      { timeout: 150000 }
+      undefined, { timeout: 150000 }
     );
 
     let state = await snapshot(page);
