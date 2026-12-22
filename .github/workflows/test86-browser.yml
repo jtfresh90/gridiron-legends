@@ -15,7 +15,7 @@ jobs:
   chromium:
     name: Chromium gameplay smoke test
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 12
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -32,6 +32,7 @@ jobs:
           "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps chromium
 
       - name: Test deployed test86 build in headless Chromium
+        timeout-minutes: 8
         run: |
           export NODE_PATH="$RUNNER_TEMP/playwright/node_modules"
           node .github/scripts/test86-browser.cjs
