@@ -57,28 +57,23 @@ async function captureSidelineViews(page) {
       if (!d || !d.T || !d.scn || !d.rnd || !d.cam) throw new Error('Game scene/camera diagnostics unavailable.');
       const T = d.T, scene = d.scn(), renderer = d.rnd(), originalCamera = d.cam;
       const canvas = renderer.domElement;
-      const W = 53.3, L = 100, EZ = 10;
-      const positions = [];
-      for (const side of [-1, 1]) {
-        for (const z of [L * .40, L * .60]) {
-          positions.push({
-            name: (side < 0 ? 'away' : 'home') + '-sideline-' + Math.round(z),
-            x: side * (W / 2 + 18), y: 6.2, z: -z,
-            tx: side * (W / 2 + 4), ty: 1.1, tz: -z
-          });
-        }
-      }
+      const W = 53.3, L = 100;
+      const originalWidth = canvas.width, originalHeight = canvas.height;
+      const positions = [
+        {name:'away-sideline',x:-(W/2+30),y:8.5,z:-L/2,tx:-(W/2+4),ty:1.1,tz:-L/2},
+        {name:'home-sideline',x:W/2+30,y:8.5,z:-L/2,tx:W/2+4,ty:1.1,tz:-L/2}
+      ];
       const out = [];
       const oldTarget = renderer.getRenderTarget();
-      const oldViewport = renderer.getViewport(new T.Vector4());
-      const oldScissor = renderer.getScissor(new T.Vector4());
       const oldScissorTest = renderer.getScissorTest();
       try {
+        // Diagnostic-only downsample: game settings and live renderer quality are restored immediately.
+        renderer.setSize(960, 600, false);
         renderer.setRenderTarget(null);
         renderer.setScissorTest(false);
-        renderer.setViewport(0, 0, canvas.width, canvas.height);
+        renderer.setViewport(0, 0, 960, 600);
         for (const p of positions) {
-          const camera = new T.PerspectiveCamera(70, canvas.width / canvas.height, .1, 1200);
+          const camera = new T.PerspectiveCamera(75, 960 / 600, .1, 1200);
           camera.position.set(p.x, p.y, p.z);
           camera.lookAt(p.tx, p.ty, p.tz);
           camera.updateProjectionMatrix();
@@ -89,12 +84,12 @@ async function captureSidelineViews(page) {
         }
       } finally {
         renderer.setRenderTarget(oldTarget);
-        renderer.setViewport(oldViewport);
-        renderer.setScissor(oldScissor);
+        renderer.setSize(originalWidth, originalHeight, false);
+        renderer.setViewport(0, 0, originalWidth, originalHeight);
         renderer.setScissorTest(oldScissorTest);
         renderer.render(scene, originalCamera);
       }
-      return out;
+
     });
     for (const view of views) {
       if (!view.dataUrl.startsWith('data:image/png;base64,')) throw new Error('Invalid PNG for ' + view.name);
