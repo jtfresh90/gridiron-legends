@@ -216,7 +216,7 @@ async function main() {
     });
     page.on('crash', () => { report.browserPageCrashed = true; });
 
-    const response = await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
+    const response = await page.goto(URL + '?cb=' + Date.now(), { waitUntil: 'domcontentloaded', timeout: 120000 });
     report.navigation = { status: response?.status() ?? null, finalUrl: page.url() };
     if (!response || !response.ok()) throw new Error('Pages navigation failed: HTTP ' + (response?.status() ?? 'no response'));
 
@@ -333,6 +333,7 @@ async function main() {
     if (typeof state.game?.activeEntities !== 'number' || state.game.activeEntities < 22) {
       throw new Error('Expected the full 22 active on-field players; observed ' + state.game?.activeEntities + ' entities. Body cache=' + state.game?.playerBodies + '.');
     }
+    if (!state.game.queuePatchLoaded) throw new Error('Live Pages still served the old player-body queue code: ' + state.game.queuePatchSnippet);
     if (state.game.pendingBodies !== 0 || state.game.entitiesWithVisibleViews < 22) {
       throw new Error('Not all 22 player models are visible: pending=' + state.game.pendingBodies + ', visible=' + state.game.entitiesWithVisibleViews + '/22.');
     }
