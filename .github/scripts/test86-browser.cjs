@@ -32,6 +32,24 @@ async function safeScreenshot(page, fileName) {
   }
 }
 
+async function captureGameCanvas(page, fileName) {
+  try {
+    const dataUrl = await page.locator('#cv').evaluate(async canvas => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+      if (gl) gl.finish();
+      return canvas.toDataURL('image/png');
+    });
+    if (!dataUrl.startsWith('data:image/png;base64,')) throw new Error('Canvas did not return a PNG data URL.');
+    fs.writeFileSync(path.join(OUT, fileName), Buffer.from(dataUrl.split(',')[1], 'base64'));
+    (report.screenshots || (report.screenshots = [])).push(fileName);
+    return true;
+  } catch (error) {
+    (report.screenshotWarnings || (report.screenshotWarnings = [])).push(fileName + ': ' + String(error.message || error));
+    return false;
+  }
+}
+
 async function snapshot(page) {
   return page.evaluate(() => {
     const cv = document.querySelector('#cv');
@@ -139,7 +157,7 @@ async function main() {
     // Normal default graphics/mocap settings are retained; this test does not lower quality.
     await page.locator('[data-a="exq"][data-v="2"]').click();
     await page.locator('[data-a="exside"][data-v="0"]').click();
-    await safeScreenshot(page, '02-exhibition-setup.png');
+    await captureGameCanvas(page, '02-exhibition-setup-canvas.png');
     report.checkpoints.exhibitionSetup = await snapshot(page);
     report.selectedTeams = {
       away: awayChoice.label,
@@ -181,7 +199,7 @@ async function main() {
     await page.waitForTimeout(15000);
     state = await snapshot(page);
     report.checkpoints.fieldStable = state;
-    await safeScreenshot(page, '04-field-stable.png');
+    await captureGameCanvas(page, '04-field-canvas.png');
 
     if (!state.ingame || state.appHidden !== true || state.canvas?.display === 'none') {
       throw new Error('Gameplay did not remain on the field after the presentation transition.');
@@ -198,7 +216,7 @@ async function main() {
     await page.waitForTimeout(20000);
     const stable = await snapshot(page);
     report.checkpoints.stabilityWindow = stable;
-    await safeScreenshot(page, '05-field-stability.png');
+    await captureGameCanvas(page, '05-field-canvas-stability.png');
     if (!stable.ingame || stable.appHidden !== true) {
       throw new Error('The game left the field/gameplay state during the 30-second stability window.');
     }
