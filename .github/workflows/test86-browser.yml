@@ -8,6 +8,10 @@ on:
       - '.github/scripts/test86-browser.cjs'
   workflow_dispatch:
 
+concurrency:
+  group: test86-headless
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
