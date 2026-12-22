@@ -227,7 +227,7 @@ async function main() {
       home: await home.locator('option:checked').textContent().catch(() => null)
     };
 
-    await page.locator('button[data-a="exstart"]').click();
+    await page.locator('button[data-a="exstart"]').click({ noWaitAfter: true });
     await page.waitForFunction(() => document.body.classList.contains('ingame') ||
       (document.querySelector('#toast')?.textContent || '').includes('3D engine could not start'),
       undefined, { timeout: 150000, polling: 1000 }
@@ -248,7 +248,7 @@ async function main() {
     // Use the presentation's own Skip control to exercise its real preload-to-field handoff.
     if (!state.skipVisible) throw new Error('The pregame presentation did not expose its Skip control.');
     console.log('[test86] pregame visible; pressing Skip.');
-    await page.locator('#pskip').click();
+    await page.locator('#pskip').click({ noWaitAfter: true });
     report.presentationSkipped = true;
     await page.waitForFunction(() => {
       const pres = document.querySelector('#pres');
@@ -264,7 +264,7 @@ async function main() {
     const kickDeep = page.locator('#sheet .pc').filter({ hasText: 'Kick deep' }).first();
     if (await kickDeep.isVisible().catch(() => false)) {
       console.log('[test86] choosing Kick deep to populate the kickoff lineup.');
-      await kickDeep.click();
+      await kickDeep.click({ noWaitAfter: true });
     }
     await page.waitForFunction(() => {
       const m = document.querySelector('#mtr');
