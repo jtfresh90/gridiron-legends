@@ -92,7 +92,7 @@ async function captureSidelineViews(page) {
         renderer.setScissorTest(oldScissorTest);
         renderer.render(scene, originalCamera);
       }
-
+      return out;
     });
     for (const view of views) {
       if (!view.dataUrl.startsWith('data:image/png;base64,')) throw new Error('Invalid PNG for ' + view.name);
