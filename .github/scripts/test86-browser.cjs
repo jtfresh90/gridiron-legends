@@ -1,0 +1,207 @@
+const { chromium } = require('playwright');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const URL = 'https://jtfresh90.github.io/gridiron-legends/test86/';
+const OUT = process.env.TEST_OUTPUT || 'test-results';
+fs.mkdirSync(OUT, { recursive: true });
+
+const report = {
+  url: URL,
+  startedAt: new Date().toISOString(),
+  browser: 'Chromium headless / Playwright',
+  consoleErrors: [],
+  pageErrors: [],
+  failedRequests: [],
+  badResponses: [],
+  checkpoints: {},
+  passed: false
+};
+
+function writeReport() {
+  report.finishedAt = new Date().toISOString();
+  fs.writeFileSync(path.join(OUT, 'test86-browser-report.json'), JSON.stringify(report, null, 2));
+}
+
+async function snapshot(page) {
+  return page.evaluate(() => {
+    const cv = document.querySelector('#cv');
+    let game = null;
+    try {
+      game = eval("(() => {"
+        + "const v = typeof V === 'undefined' ? null : V;"
+        + "const g = typeof G === 'undefined' ? null : G;"
+        + "const runningNow = typeof running === 'undefined' ? null : running;"
+        + "const state = g && typeof g.state === 'function' ? g.state() : null;"
+        + "return {rendererReady: v ? !!v.ok : null,"
+        + "mocapReady: v ? !!v.mocapReady : null,"
+        + "mocapStatus: v ? v.mocapStatus : null,"
+        + "playerBodies: v && v.bodies && typeof v.bodies.size === 'number' ? v.bodies.size : null,"
+        + "sceneChildren: v && v.scene && v.scene.children ? v.scene.children.length : null,"
+        + "gameRunning: runningNow, gameOver: state ? !!state.over : null,"
+        + "presentationStep: typeof PR !== 'undefined' && PR ? PR.i : null};"
+        + "})()");
+    } catch (e) {
+      game = { inspectionError: String(e) };
+    }
+    return {
+      title: document.title,
+      url: location.href,
+      readyState: document.readyState,
+      bodyClasses: document.body.className,
+      ingame: document.body.classList.contains('ingame'),
+      appHidden: !!document.querySelector('#app')?.hidden,
+      hudHidden: !!document.querySelector('#hud')?.hidden,
+      presentationVisible: !!document.querySelector('#pres') && !document.querySelector('#pres').hidden,
+      skipVisible: !!document.querySelector('#pskip') && !!document.querySelector('#pskip').getClientRects().length,
+      toast: document.querySelector('#toast')?.textContent || '',
+      canvas: cv ? {
+        width: cv.width, height: cv.height,
+        clientWidth: cv.clientWidth, clientHeight: cv.clientHeight,
+        display: getComputedStyle(cv).display
+      } : null,
+      canvasCount: document.querySelectorAll('canvas').length,
+      game
+    };
+  });
+}
+
+async function main() {
+  let browser;
+  let page;
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      args: [
+        '--no-sandbox',
+        '--disable-dev-shm-usage',
+        '--enable-webgl',
+        '--ignore-gpu-blocklist',
+        '--use-gl=angle',
+        '--use-angle=swiftshader',
+        '--enable-unsafe-swiftshader',
+        '--autoplay-policy=no-user-gesture-required'
+      ]
+    });
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      deviceScaleFactor: 1,
+      ignoreHTTPSErrors: false
+    });
+    page = await context.newPage();
+    page.setDefaultTimeout(30000);
+    page.on('console', msg => {
+      if (msg.type() === 'error') report.consoleErrors.push(msg.text().slice(0, 2000));
+    });
+    page.on('pageerror', error => report.pageErrors.push(String(error).slice(0, 3000)));
+    page.on('requestfailed', request => report.failedRequests.push({
+      url: request.url(), failure: request.failure()?.errorText || 'unknown'
+    }));
+    page.on('response', response => {
+      if (response.status() >= 400) report.badResponses.push({
+        status: response.status(), url: response.url()
+      });
+    });
+    page.on('crash', () => { report.browserPageCrashed = true; });
+
+    const response = await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
+    report.navigation = { status: response?.status() ?? null, finalUrl: page.url() };
+    if (!response || !response.ok()) throw new Error('Pages navigation failed: HTTP ' + (response?.status() ?? 'no response'));
+
+    await page.locator('button[data-a="go"][data-v="playnow"]').waitFor({ state: 'visible', timeout: 90000 });
+    await page.screenshot({ path: path.join(OUT, '01-main-menu.png') });
+    report.checkpoints.mainMenu = await snapshot(page);
+
+    await page.locator('button[data-a="go"][data-v="playnow"]').click();
+    await page.locator('select[data-c="exa"]').waitFor({ state: 'visible', timeout: 30000 });
+    await page.locator('select[data-c="exh"]').waitFor({ state: 'visible', timeout: 30000 });
+
+    const home = page.locator('select[data-c="exh"]');
+    const away = page.locator('select[data-c="exa"]');
+    const homeValue = await home.inputValue();
+    const awayOptions = await away.locator('option').evaluateAll(options =>
+      options.map(option => ({ value: option.value, label: option.textContent.trim() }))
+    );
+    const awayChoice = awayOptions.find(option => option.value !== homeValue);
+    if (!awayChoice) throw new Error('Exhibition setup did not provide two distinct teams.');
+    await away.selectOption(awayChoice.value);
+
+    // Normal default graphics/mocap settings are retained; this test does not lower quality.
+    await page.locator('[data-a="exq"][data-v="2"]').click();
+    await page.locator('[data-a="exside"][data-v="0"]').click();
+    await page.screenshot({ path: path.join(OUT, '02-exhibition-setup.png') });
+    report.checkpoints.exhibitionSetup = await snapshot(page);
+    report.selectedTeams = {
+      away: awayChoice.label,
+      home: await home.locator('option:checked').textContent().catch(() => null)
+    };
+
+    await page.locator('button[data-a="exstart"]').click();
+    await page.waitForFunction(() => document.body.classList.contains('ingame') ||
+      (document.querySelector('#toast')?.textContent || '').includes('3D engine could not start'),
+      { timeout: 150000 }
+    );
+
+    let state = await snapshot(page);
+    report.checkpoints.kickoffTransition = state;
+    if (!state.ingame) {
+      await page.screenshot({ path: path.join(OUT, '03-kickoff-failed.png') });
+      throw new Error('Game did not enter 3D gameplay. Toast: ' + state.toast);
+    }
+
+    await page.waitForTimeout(12000);
+    state = await snapshot(page);
+    report.checkpoints.after12Seconds = state;
+    await page.screenshot({ path: path.join(OUT, '03-pregame-transition.png') });
+
+    // This is the game's own presentation SKIP; it does not change quality or model settings.
+    if (state.skipVisible) {
+      await page.locator('#pskip').click();
+      report.presentationSkipped = true;
+    } else {
+      report.presentationSkipped = false;
+    }
+
+    // Allow the field lineup and normal per-frame model creation to finish.
+    await page.waitForTimeout(30000);
+    state = await snapshot(page);
+    report.checkpoints.fieldStable = state;
+    await page.screenshot({ path: path.join(OUT, '04-field-stable.png') });
+
+    if (!state.ingame || state.appHidden !== true || state.canvas?.display === 'none') {
+      throw new Error('Gameplay did not remain on the field after the presentation transition.');
+    }
+    if (state.game?.rendererReady === false) throw new Error('3D renderer reports not ready in gameplay.');
+    if (state.game?.mocapReady === false) throw new Error('Motion-capture player model pipeline did not finish loading.');
+    if (typeof state.game?.playerBodies === 'number' && state.game.playerBodies < 22) {
+      throw new Error('Expected at least 22 player bodies on the field; observed ' + state.game.playerBodies + '.');
+    }
+
+    // Catch delayed exceptions or a silent return to the main menu.
+    await page.waitForTimeout(30000);
+    const stable = await snapshot(page);
+    report.checkpoints.stabilityWindow = stable;
+    await page.screenshot({ path: path.join(OUT, '05-field-stability.png') });
+    if (!stable.ingame || stable.appHidden !== true) {
+      throw new Error('The game left the field/gameplay state during the 30-second stability window.');
+    }
+    if (report.browserPageCrashed) throw new Error('Chromium reported that the game page crashed.');
+    if (report.pageErrors.length) throw new Error('Uncaught browser exception(s): ' + report.pageErrors.slice(0, 3).join(' | '));
+
+    report.passed = true;
+    report.summary = 'Headless Chromium reached the live game field, checked the renderer/player pipeline, and stayed in gameplay through the stability window.';
+  } catch (error) {
+    report.error = error?.stack || String(error);
+    if (page) {
+      try { report.failureSnapshot = await snapshot(page); } catch {}
+      try { await page.screenshot({ path: path.join(OUT, 'failure.png'), fullPage: true }); } catch {}
+    }
+    process.exitCode = 1;
+  } finally {
+    writeReport();
+    if (browser) await browser.close();
+    console.log(JSON.stringify(report, null, 2));
+  }
+}
+
+main();
