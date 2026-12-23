@@ -110,17 +110,36 @@ jobs:
           if animation_count == 0:
               raise SystemExit("anims.glb: original animation library contains no clips")
           print(f"anims.glb: {animation_count} animation clips, {len(animation_data):,} bytes")
+
+          fbx_clips = [
+              "idle", "running", "jogging", "running_backward",
+              "strafe_left", "strafe_right", "tackle", "falling_down",
+              "getting_up", "kick", "celebration", "football_catch",
+              "football_stance", "football_hike", "defender",
+              "quarterback_pass", "receiver_catch", "defender_2", "drop_kick",
+          ]
+          fbx_magic = b"Kaydara FBX Binary  \x00\x1a\x00"
+          for clip in fbx_clips:
+              clip_path = root / f"{clip}.fbx"
+              if not clip_path.is_file():
+                  raise SystemExit(f"Missing original FBX animation clip: {clip}")
+              clip_data = clip_path.read_bytes()
+              if not clip_data.startswith(fbx_magic):
+                  raise SystemExit(f"{clip}.fbx: invalid binary FBX signature")
+              print(f"{clip}.fbx: {len(clip_data):,} bytes, valid binary FBX")
+          print(f"Original FBX animation clips: {len(fbx_clips)}")
           print(f"Original extracted assets: {len(manifest['assets'])}; extractor warnings: {len(manifest['warnings'])}")
           PY
 
       - name: Stage original full-quality player, commentators, and studio geometry
         run: |
-          mkdir -p godot/assets/characters godot/assets/commentators godot/assets/animations godot/assets/studio
+          mkdir -p godot/assets/characters godot/assets/commentators godot/assets/animations/fbx godot/assets/studio
           cp godot/assets/converted/player.glb godot/assets/characters/player.glb
           cp godot/assets/converted/rp_claudia_glb.glb godot/assets/commentators/rp_claudia.glb
           cp godot/assets/converted/rp_eric_glb.glb godot/assets/commentators/rp_eric.glb
           cp godot/assets/converted/rp_carla_glb.glb godot/assets/commentators/rp_carla.glb
           cp godot/assets/converted/anims.glb godot/assets/animations/anims.glb
+          cp godot/assets/converted/*.fbx godot/assets/animations/fbx/
           cp godot/assets/converted/fab_scifi.glb godot/assets/studio/fab_scifi.glb
           cp godot/assets/converted/fab_stage.glb godot/assets/studio/fab_stage.glb
 
@@ -148,14 +167,15 @@ jobs:
           "$GODOT_BIN" --headless --path godot res://scenes/commentator_preview.tscn --quit-after 3
           "$GODOT_BIN" --headless --path godot res://scenes/studio_geometry_preview.tscn --quit-after 3
           "$GODOT_BIN" --headless --path godot res://scenes/animation_pack_preview.tscn --quit-after 3
+          "$GODOT_BIN" --headless --path godot res://scenes/fbx_animation_audit.tscn --quit-after 3
 
       - name: Commit imported GLBs to the Godot port branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add godot/assets/characters/player.glb godot/assets/commentators/*.glb godot/assets/animations/*.glb godot/assets/studio/*.glb
+          git add godot/assets/characters/player.glb godot/assets/commentators/*.glb godot/assets/animations/ godot/assets/studio/*.glb
           if ! git diff --cached --quiet; then
-            git commit -m "Import original player, commentator, and studio assets"
+            git commit -m "Import original player, commentator, and animation assets"
             git push origin HEAD:godot-port
           else
             echo "The original GLB assets are already current."
