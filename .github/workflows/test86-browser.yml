@@ -40,6 +40,7 @@ jobs:
         timeout-minutes: 8
         run: |
           export NODE_PATH="$RUNNER_TEMP/playwright/node_modules"
+          export CAPTURE_SIDELINES=1
           node .github/scripts/test86-browser.cjs
 
       - name: Upload screenshots and browser report
