@@ -1,5 +1,7 @@
 extends Node3D
 
+const ScreenshotCapture = preload("res://scripts/presentation/screenshot_capture.gd")
+
 const FAB_ASSETS: Array[Dictionary] = [
 	{
 		"path": "res://assets/studio/fab_scifi.glb",
@@ -53,6 +55,15 @@ func _ready() -> void:
 		for failure in failures:
 			push_error(failure)
 		get_tree().quit(1)
+
+	else:
+		call_deferred("_capture_review_screenshot")
+
+
+func _capture_review_screenshot() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ScreenshotCapture.save_viewport(get_viewport(), "studio_geometry.png")
 
 
 func _audit_fab_asset(root: Node) -> Dictionary:
