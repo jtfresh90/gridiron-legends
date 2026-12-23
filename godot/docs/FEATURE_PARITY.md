@@ -26,6 +26,8 @@ A feature is not checked just because it exists in the browser source.
 - [ ] Reconstruct exact custom studio material parameters and placement; the source payload omits UVs, image textures, and PBR scalar values.
 - [x] 54 original binary/model/texture assets extracted with zero extractor warnings.
 - [x] Godot 4.8 headless editor import and main-menu smoke test.
+- [x] First 3D Pro field vertical slice with the original full-quality player asset instantiated in all 22 on-field slots; headless instance-count audit and rendered screenshot are part of CI.
+- [x] Basic match HUD wired to the rules service for snap, run, incomplete pass, punt, down/distance, score, and clock display (vertical-slice controls only; not yet player-controlled gameplay).
 - [x] Original player GLB imported and audited: 1 Skeleton3D, 41 bones, 6 mesh nodes, 11 mesh surfaces, all 11 with materials.
 - [x] Three commentator GLBs imported and audited: 1 Skeleton3D and 88 bones each; 1 mesh surface with material each.
 - [ ] Validate player skin-weight deformation, bind pose, and animation retargeting in motion.
