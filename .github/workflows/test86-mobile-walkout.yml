@@ -1,0 +1,56 @@
+name: test86 mobile walkout regression
+
+on:
+  workflow_run:
+    workflows: ["pages build and deployment"]
+    types: [completed]
+    branches: [gh-pages]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test86-mobile-walkout
+  cancel-in-progress: true
+
+jobs:
+  pixel7-walkout:
+    name: Pixel 7 emulated walkout and kickoff
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - name: Check out test harness
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Playwright and Chromium
+        run: |
+          mkdir -p "$RUNNER_TEMP/playwright"
+          npm install --prefix "$RUNNER_TEMP/playwright" playwright@1.58.0
+          "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: Run full-quality mobile walkout test
+        timeout-minutes: 18
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/playwright/node_modules"
+          export TEST_PROFILE=mobile
+          export TEST_OUTPUT=test-results-mobile
+          export CAPTURE_SIDELINES=0
+          node .github/scripts/test86-browser.cjs
+
+      - name: Upload mobile screenshots and browser report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test86-mobile-walkout-results
+          path: test-results-mobile/
+          if-no-files-found: warn
+          retention-days: 14
