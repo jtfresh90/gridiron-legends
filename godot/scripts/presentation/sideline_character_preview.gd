@@ -1,9 +1,51 @@
 extends Node3D
 
-const ACTORS: Array[String] = ["nathan", "manuel", "sophia"]
+const ACTORS: Array[Dictionary] = [
+	{
+		"name": "nathan",
+		"model": "res://assets/characters/sideline/nathan.glb",
+		"diffuse": "res://assets/characters/sideline/nathan_dif.jpg",
+		"mask": "res://assets/characters/sideline/nathan_mask.png",
+		"animation_source": "nathan",
+	},
+	{
+		"name": "manuel",
+		"model": "res://assets/characters/sideline/manuel.glb",
+		"diffuse": "res://assets/characters/sideline/manuel_dif.jpg",
+		"mask": "res://assets/characters/sideline/manuel_mask.png",
+		"animation_source": "manuel",
+	},
+	{
+		"name": "sophia",
+		"model": "res://assets/characters/sideline/sophia.glb",
+		"diffuse": "res://assets/characters/sideline/sophia_dif.jpg",
+		"mask": "res://assets/characters/sideline/sophia_mask.png",
+		"animation_source": "sophia",
+	},
+	{
+		"name": "eric",
+		"model": "res://assets/commentators/rp_eric.glb",
+		"diffuse": "res://assets/commentators/rp_eric_dif.jpg",
+		"mask": "res://assets/commentators/rp_eric_mask.jpg",
+		"animation_source": "nathan",
+	},
+	{
+		"name": "carla",
+		"model": "res://assets/commentators/rp_carla.glb",
+		"diffuse": "res://assets/commentators/rp_carla_dif.jpg",
+		"mask": "res://assets/commentators/rp_carla_mask.jpg",
+		"animation_source": "sophia",
+	},
+	{
+		"name": "claudia",
+		"model": "res://assets/commentators/rp_claudia.glb",
+		"diffuse": "res://assets/commentators/rp_claudia_dif.jpg",
+		"mask": "res://assets/commentators/rp_claudia_mask.jpg",
+		"animation_source": "sophia",
+	},
+]
 const LEGACY_PACK_PATH := "res://assets/animations/peopleanim2_sideliners.json"
 const STAFF_PACK_PATH := "res://assets/animations/staffanim_sideliners.json"
-const ACTOR_DIRECTORY := "res://assets/characters/sideline/"
 
 var _failures: Array[String] = []
 
@@ -21,8 +63,10 @@ func _ready() -> void:
 	var summaries: Array[Dictionary] = []
 
 	for actor_index in range(ACTORS.size()):
-		var actor_name := ACTORS[actor_index]
-		var model_path := ACTOR_DIRECTORY + actor_name + ".glb"
+		var actor_data: Dictionary = ACTORS[actor_index]
+		var actor_name := String(actor_data["name"])
+		var animation_source := String(actor_data["animation_source"])
+		var model_path := String(actor_data["model"])
 		if not ResourceLoader.exists(model_path):
 			_failures.append("%s: original GLB model is missing." % actor_name)
 			continue
@@ -33,7 +77,11 @@ func _ready() -> void:
 
 		var actor_root := packed_scene.instantiate()
 		actor_root.name = "OriginalSideline_" + actor_name
-		actor_root.position.x = (actor_index - 1) * 1.6
+		actor_root.position = Vector3(
+			float((actor_index % 3) - 1) * 1.8,
+			0.0,
+			-float(actor_index / 3) * 2.2
+		)
 		add_child(actor_root)
 
 		var skeleton_nodes := actor_root.find_children("*", "Skeleton3D", true, false)
@@ -45,15 +93,15 @@ func _ready() -> void:
 		for bone_index in range(skeleton.get_bone_count()):
 			bone_set[String(skeleton.get_bone_name(bone_index))] = true
 
-		var texture_audit := _apply_original_textures(actor_root, actor_name)
+		var texture_audit := _apply_original_textures(actor_root, actor_data)
 		var actor_player := AnimationPlayer.new()
 		actor_player.name = "SidelineAnimationPlayer"
 		actor_player.root_node = NodePath("..")
 		actor_root.add_child(actor_player)
 
 		var library := AnimationLibrary.new()
-		var legacy_clips: Dictionary = legacy.get(actor_name, {})
-		var staff_clips: Dictionary = staff.get(actor_name, {})
+		var legacy_clips: Dictionary = legacy.get(animation_source, {})
+		var staff_clips: Dictionary = staff.get(animation_source, {})
 		var clip_count := 0
 		var track_count := 0
 		var mapped_track_count := 0
@@ -125,12 +173,12 @@ func _ready() -> void:
 	}
 	print("SIDELINE CHARACTER AND ANIMATION AUDIT: ", JSON.stringify(result))
 
-	if actor_count != 3:
-		_failures.append("Expected all three original full-resolution sideline actors.")
-	if animated_actor_count != 3:
-		_failures.append("Not all three original sideline actors passed both animation tests.")
-	if total_animation_count != 123:
-		_failures.append("Expected 41 merged actor clips per model (123 total).")
+	if actor_count != ACTORS.size():
+		_failures.append("Expected all six original sideline and broadcast characters.")
+	if animated_actor_count != ACTORS.size():
+		_failures.append("Not all six Renderpeople characters passed both animation tests.")
+	if total_animation_count != ACTORS.size() * 41:
+		_failures.append("Expected 41 merged actor clips per character (246 total).")
 
 	if not _failures.is_empty():
 		for failure in _failures:
@@ -244,9 +292,10 @@ func _test_actor_pose(player: AnimationPlayer, skeleton: Skeleton3D, actor: Stri
 	return changed > 0
 
 
-func _apply_original_textures(actor_root: Node, actor_name: String) -> Dictionary:
-	var diffuse_path := ACTOR_DIRECTORY + actor_name + "_dif.jpg"
-	var mask_path := ACTOR_DIRECTORY + actor_name + "_mask.png"
+func _apply_original_textures(actor_root: Node, actor_data: Dictionary) -> Dictionary:
+	var actor_name := String(actor_data["name"])
+	var diffuse_path := String(actor_data["diffuse"])
+	var mask_path := String(actor_data["mask"])
 	var diffuse := load(diffuse_path) as Texture2D if ResourceLoader.exists(diffuse_path) else null
 	var mask := load(mask_path) as Texture2D if ResourceLoader.exists(mask_path) else null
 	if diffuse == null:
