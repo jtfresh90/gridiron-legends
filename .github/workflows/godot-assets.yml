@@ -262,6 +262,12 @@ jobs:
             --asset assets/equipment/helmets/fbx/helmet_speedflex54.fbx
           "$GODOT_BIN" --headless --editor --path godot --import --quit
           "$GODOT_BIN" --headless --path godot --quit-after 3
+          MATCH_FIELD_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/gameplay/match_field_vertical_slice.tscn --quit-after 3 2>&1)"
+          echo "$MATCH_FIELD_OUTPUT"
+          if ! grep -q '"player_instances":22' <<< "$MATCH_FIELD_OUTPUT"; then
+            echo "The match field did not instantiate the full 22-player lineup."
+            exit 1
+          fi
           set +e
           FOOTBALL_RULES_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/gameplay/football_rules_headless_test.tscn --quit-after 3 2>&1)"
           FOOTBALL_RULES_EXIT=$?
@@ -340,7 +346,7 @@ jobs:
           sudo apt-get install -y xvfb libgl1-mesa-dri
           export GL_SCREENSHOT_DIR="$GITHUB_WORKSPACE/godot/screenshots"
           mkdir -p "$GL_SCREENSHOT_DIR"
-          for scene in player_preview player_animation_preview commentator_preview sideline_character_preview studio_geometry_preview; do
+          for scene in player_preview player_animation_preview commentator_preview sideline_character_preview studio_geometry_preview gameplay/match_field_vertical_slice; do
             echo "Rendering screenshot for $scene"
             xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 \
               "$GODOT_BIN" --path godot \
@@ -363,6 +369,7 @@ jobs:
               "commentators.png",
               "sideline_cast.png",
               "studio_geometry.png",
+              "match_field_vertical_slice.png",
           ]
           for name in expected:
               path = root / name
