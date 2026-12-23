@@ -262,6 +262,12 @@ jobs:
             --asset assets/equipment/helmets/fbx/helmet_speedflex54.fbx
           "$GODOT_BIN" --headless --editor --path godot --import --quit
           "$GODOT_BIN" --headless --path godot --quit-after 3
+          FOOTBALL_RULES_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/gameplay/football_rules_headless_test.tscn --quit-after 3 2>&1)"
+          echo "$FOOTBALL_RULES_OUTPUT"
+          if ! grep -q "FOOTBALL RULES ENGINE AUDIT:" <<< "$FOOTBALL_RULES_OUTPUT"; then
+            echo "The native football rules engine audit did not complete."
+            exit 1
+          fi
           PLAYER_PREVIEW_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/player_preview.tscn --quit-after 3 2>&1)"
           echo "$PLAYER_PREVIEW_OUTPUT"
           if ! grep -q '"loaded":true' <<< "$PLAYER_PREVIEW_OUTPUT" || ! grep -Eq '"textured_surfaces":[1-9]' <<< "$PLAYER_PREVIEW_OUTPUT"; then
