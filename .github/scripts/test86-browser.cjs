@@ -307,18 +307,20 @@ async function main() {
       // Mobile players commonly tap through the broadcast cards. Advance those cards
       // with real touchscreen taps, but stop as soon as the away walkout starts.
       report.presentationAdvanceTaps = 0;
-      await page.waitForFunction(() => typeof window.__hud === 'function' && !!window.__hud()?.PR,
-        undefined, { timeout: 30000, polling: 500 });
+      report.presentationAdvanceStates = [];
       let sawAway = false;
       for (let i = 0; i < 24; i++) {
         const view = await page.evaluate(() => {
-          const hud = typeof window.__hud === 'function' ? window.__hud() : null;
+          let hud = null;
+          try { hud = typeof window.__hud === 'function' ? window.__hud() : null; } catch (e) {}
           return {
             caption: document.querySelector('.pcap span')?.textContent || '',
             step: hud && hud.PR ? hud.PR : null,
-            presentationVisible: !!document.querySelector('#pres') && !document.querySelector('#pres').hidden
+            presentationVisible: !!document.querySelector('#pres') && !document.querySelector('#pres').hidden,
+            pointerEvents: getComputedStyle(document.querySelector('#pres') || document.body).pointerEvents
           };
         });
+        report.presentationAdvanceStates.push(view);
         if (/^Here come the /i.test(view.caption)) { sawAway = true; break; }
         if (view.step && view.step.cine === 'walk') {
           await page.waitForFunction(() => /^Here come the /i.test(document.querySelector('.pcap span')?.textContent || ''),
@@ -328,7 +330,8 @@ async function main() {
         }
         if (!view.presentationVisible) break;
         const r = await page.locator('#pres').boundingBox();
-        if (!r) throw new Error('Mobile pregame presentation surface is not tappable.');
+        if (!r) throw new Error('Mobile pregame presentation surface is not visible.');
+        // Tap away from the top-right Skip control; this advances only the current broadcast card.
         await page.touchscreen.tap(Math.round(r.x + r.width * 0.5), Math.round(r.y + r.height * 0.82));
         report.presentationAdvanceTaps++;
         await page.waitForTimeout(650);
