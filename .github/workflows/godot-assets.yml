@@ -211,8 +211,8 @@ jobs:
             echo "The complete player animation library did not build."
             exit 1
           fi
-          if ! grep -q '"retargeted_clip_count":48' <<< "$PLAYER_ANIMATION_OUTPUT"; then
-            echo "The player animation library does not contain all 48 original clips."
+          if ! grep -q '"retargeted_clip_count":91' <<< "$PLAYER_ANIMATION_OUTPUT"; then
+            echo "The player animation library does not contain all 91 original clips."
             exit 1
           fi
           if ! grep -q "PLAYER ANIMATION POSE TEST run:" <<< "$PLAYER_ANIMATION_OUTPUT"; then
@@ -221,6 +221,12 @@ jobs:
           fi
           if ! grep -q "PLAYER ANIMATION POSE TEST x_carry_run:" <<< "$PLAYER_ANIMATION_OUTPUT"; then
             echo "The original GLB carry/run clip was not applied to the player skeleton."
+            exit 1
+          fi
+          SIDELINE_ANIMATION_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/sideline_animation_pack_audit.tscn --quit-after 3 2>&1)"
+          echo "$SIDELINE_ANIMATION_OUTPUT"
+          if ! grep -q '"actor_count":3' <<< "$SIDELINE_ANIMATION_OUTPUT" || ! grep -q '"clip_count":69' <<< "$SIDELINE_ANIMATION_OUTPUT"; then
+            echo "The complete 69-clip Renderpeople sideline animation pack did not validate."
             exit 1
           fi
 
