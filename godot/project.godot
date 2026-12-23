@@ -9,6 +9,7 @@ run/main_scene="res://scenes/main.tscn"
 [autoload]
 GameState="*res://scripts/autoload/game_state.gd"
 SaveSystem="*res://scripts/autoload/save_system.gd"
+PlayerCustomization="*res://scripts/autoload/player_customization.gd"
 
 [display]
 window/size/viewport_width=1600

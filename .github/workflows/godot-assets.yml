@@ -293,6 +293,12 @@ jobs:
             echo "The native football rules engine audit did not complete."
             exit 1
           fi
+          CUSTOMIZATION_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/player_customization_save_test.tscn --quit-after 3 2>&1)"
+          echo "$CUSTOMIZATION_OUTPUT"
+          if ! grep -q "PLAYER CUSTOMIZATION SAVE AUDIT:" <<< "$CUSTOMIZATION_OUTPUT"; then
+            echo "Per-player equipment persistence test did not complete."
+            exit 1
+          fi
           PLAYER_PREVIEW_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/player_preview.tscn --quit-after 3 2>&1)"
           echo "$PLAYER_PREVIEW_OUTPUT"
           if ! grep -q '"loaded":true' <<< "$PLAYER_PREVIEW_OUTPUT" || ! grep -Eq '"textured_surfaces":[1-9]' <<< "$PLAYER_PREVIEW_OUTPUT"; then
