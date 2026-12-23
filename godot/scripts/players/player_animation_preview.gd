@@ -1,6 +1,7 @@
 extends Node3D
 
 const ScreenshotCapture = preload("res://scripts/presentation/screenshot_capture.gd")
+const PreviewFraming = preload("res://scripts/presentation/preview_framing.gd")
 
 const PLAYER_PATH := "res://assets/characters/player.glb"
 const GLB_ANIMATION_PATH := "res://assets/animations/anims.glb"
@@ -40,6 +41,7 @@ var _target_hip_y := 104.0
 
 
 func _ready() -> void:
+	PreviewFraming.setup_preview_environment(self)
 	var player_scene := load(PLAYER_PATH) as PackedScene
 	if player_scene == null:
 		_fail("Could not load the original player GLB.")
