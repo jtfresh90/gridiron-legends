@@ -10,6 +10,7 @@ const FBX_CLIPS: Array[String] = [
 ]
 
 var _target_skeleton: Skeleton3D
+var _failures: Array[String] = []
 
 
 func _ready() -> void:
@@ -45,24 +46,29 @@ func _ready() -> void:
 		get_tree().quit(1)
 	else:
 		_report_pair("anims.glb", pack_skeletons[0] as Skeleton3D)
-	animation_root.queue_free()
-	await get_tree().process_frame
+	remove_child(animation_root)
+	animation_root.free()
 
 	for clip_name in FBX_CLIPS:
 		var path := "res://assets/animations/fbx/%s.fbx" % clip_name
 		var clip_scene := load(path) as PackedScene
 		if clip_scene == null:
-			push_error("%s: FBX did not load as PackedScene" % clip_name)
+			_failures.append("%s: FBX did not load as PackedScene" % clip_name)
 			continue
 		var clip_root := clip_scene.instantiate()
 		add_child(clip_root)
 		var source_skeletons := clip_root.find_children("*", "Skeleton3D", true, false)
 		if source_skeletons.is_empty():
-			push_error("%s: FBX has no Skeleton3D" % clip_name)
+			_failures.append("%s: FBX has no Skeleton3D" % clip_name)
 		else:
 			_report_pair(clip_name + ".fbx", source_skeletons[0] as Skeleton3D)
-		clip_root.queue_free()
-		await get_tree().process_frame
+		remove_child(clip_root)
+		clip_root.free()
+
+	if not _failures.is_empty():
+		for failure in _failures:
+			push_error(failure)
+		get_tree().quit(1)
 
 
 func _report_pair(label: String, source: Skeleton3D) -> void:
