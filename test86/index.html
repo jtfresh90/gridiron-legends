@@ -5200,7 +5200,7 @@ function bgUpdate(B,dt){B.acc=(B.acc||0)+dt;if(B.vis<FRAME-2&&B.acc<1.5)return;c
 const SUITE_CAP=48;/* T85 test55 suite/press density: 48 total (3 hi press commentators + 45 instanced suite figures, 6 draws) */
 let SUITEINST=null;
 let SUITE_BUILD=null;
-/* Build55 suite/press cast restored: individual full-geometry Renderpeople figures.
+/* Build55 suite/press cast restored: individual full-geometry Renderpeople figures. T86-MOBILE-WALKOUT-REGRESSION.
    Spawn one per frame so the original appearance does not recreate the old mobile hitch. */
 function buildSuitePeople(cfg){
  if(!SUITE_BUILD){
