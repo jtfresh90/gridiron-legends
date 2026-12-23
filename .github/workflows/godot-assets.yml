@@ -79,17 +79,23 @@ jobs:
       - name: Install Godot 4.8 stable
         run: |
           curl --fail --location --silent --show-error \
-            "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip" \
+            "https://downloads.godotengine.org/?flavor=stable&platform=linux.64&slug=linux.x86_64.zip&version=4.8" \
             --output "$RUNNER_TEMP/godot.zip"
           mkdir -p "$RUNNER_TEMP/godot"
           unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
-          chmod +x "$RUNNER_TEMP/godot/Godot_v4.8-stable_linux.x86_64"
-          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+          GODOT_BIN="$(find "$RUNNER_TEMP/godot" -maxdepth 1 -type f -name 'Godot_v4.8*linux.x86_64' -print -quit)"
+          if [ -z "$GODOT_BIN" ]; then
+            echo "Godot 4.8 executable missing from the official archive."
+            find "$RUNNER_TEMP/godot" -maxdepth 2 -type f -print
+            exit 1
+          fi
+          chmod +x "$GODOT_BIN"
+          echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
 
       - name: Import Godot project and audit the original player rig
         run: |
-          "$RUNNER_TEMP/godot/Godot_v4.8-stable_linux.x86_64" --headless --editor --path godot --import --quit
-          "$RUNNER_TEMP/godot/Godot_v4.8-stable_linux.x86_64" --headless --path godot res://scenes/player_preview.tscn --quit-after 3
+          $GODOT_BIN --headless --editor --path godot --import --quit
+          $GODOT_BIN --headless --path godot res://scenes/player_preview.tscn --quit-after 3
 
       - name: Commit imported GLBs to the Godot port branch
         run: |
