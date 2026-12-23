@@ -5155,16 +5155,7 @@ function fabSideline(cfg){if(FAB77.built||!scene||detail<1)return;FAB77.cfg=cfg|
   /* garment variety on the team-area staff line: female sweatshirt / raglan sweatshirt /
      sports jacket / varsity jacket / basketball jacket shells in team + casual colours,
      leggings on some, sneakers / sports shoes at the feet. Rain/snow: sports jackets for all. */
-  const gar={fsweat:[],msweat:[],sjacket:[],vjacket:[],bjacket:[],leggings:[],sneakers:[],sportshoe:[]};
-  for(let i=0;i<14;i++){const x=sd*(xa+(i%2?7.5:1.2)+R()*1.2),z=L/2-17+R()*34,yaw=(sd>0?-Math.PI/2:Math.PI/2)+(R()-.5)*.7;
-   const fem=R()<.45;let kind=cold?'sjacket':fem?pk(['fsweat','fsweat','msweat','vjacket']):pk(['msweat','sjacket','vjacket','bjacket','msweat']);
-   const color=cold?(R()<.7?t.c1:t.c2):pk([t.c1,t.c1,t.c2,'#e8e8e8','#2a2e35','#5d6b7a','#7a1f2b','#3a4a63']);
-   gar[kind].push({x,y:.92,z:-z,yaw:yaw+Math.PI,sx:.62,sy:.78,sz:.62,color});
-   if(fem&&R()<.6)gar.leggings.push({x,y:0,z:-z,yaw:yaw+Math.PI,sx:.5,sy:.95,sz:.5,color:pk(['#1b1d21','#2a2f38',t.c1,'#3a3f47'])});
-   gar[R()<.5?'sneakers':'sportshoe'].push({x:x+Math.sin(yaw)*.05,y:0,z:-z+Math.cos(yaw)*.05,yaw:yaw+Math.PI,sx:.34,sy:.16,sz:.34,color:pk(['#f4f4f4','#1b1d21',t.c1,t.c2,'#c8102e'])});
-   /* tablets in staff hands along the line */
-   if(i%3===0){const tb=fabMesh('tablet','#1b1d21',.3,.3,.3);if(tb){tb.position.set(x+Math.sin(yaw)*.3,1.12,-z+Math.cos(yaw)*.3);tb.rotation.set(-.9,yaw,0,'YXZ');scene.add(tb);}}}
-  for(const k in gar)fabInst(k,gar[k]);
+  /* T87: no detached clothing shells (floating headless jackets/leggings) — staff bodies carry clothing */
   /* whiteboards on both sidelines + old outdoor bench under the medical tent + folding table by the bench */
   for(const wz of [L/2-14,L/2+14]){const wb=fabMesh('whiteboard','#f4f6f8',1.9,1.9,1.9);if(wb){wb.position.set(sd*(xa+8.9),0,-wz);wb.rotation.y=sd>0?-Math.PI/2:Math.PI/2;scene.add(wb);}}
   const bn=fabMesh('bench','#8a6a4a',2.2,2.2,2.2);if(bn){bn.position.set(sd*(xa+8.8),0,-(L/2+20.5));bn.rotation.y=sd>0?Math.PI/2:-Math.PI/2;scene.add(bn);}/* T77 old outdoor bench under the tent */
