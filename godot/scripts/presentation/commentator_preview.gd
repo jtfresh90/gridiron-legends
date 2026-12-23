@@ -1,6 +1,7 @@
 extends Node3D
 
 const ScreenshotCapture = preload("res://scripts/presentation/screenshot_capture.gd")
+const PreviewFraming = preload("res://scripts/presentation/preview_framing.gd")
 
 const COMMENTATOR_MODELS: Array[Dictionary] = [
 	{"path": "res://assets/commentators/rp_claudia.glb", "name": "Claudia"},
@@ -10,6 +11,7 @@ const COMMENTATOR_MODELS: Array[Dictionary] = [
 const PREVIEW_X_POSITIONS := [-2.4, 0.0, 2.4]
 
 func _ready() -> void:
+	PreviewFraming.setup_preview_environment(self)
 	var failures: Array[String] = []
 	for index in range(COMMENTATOR_MODELS.size()):
 		var model_data: Dictionary = COMMENTATOR_MODELS[index]
@@ -36,6 +38,8 @@ func _ready() -> void:
 			failures.append("%s: no mesh surfaces imported" % model_data["name"])
 		if int(audit.get("surfaces_with_materials", 0)) != int(audit.get("mesh_surface_count", 0)):
 			failures.append("%s: missing imported surface materials" % model_data["name"])
+
+	PreviewFraming.frame_camera(self, 1.55)
 
 	if not failures.is_empty():
 		for failure in failures:
