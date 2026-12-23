@@ -68,6 +68,7 @@ jobs:
               "rp_claudia_glb.glb": (None, None),
               "rp_eric_glb.glb": (None, None),
               "rp_carla_glb.glb": (None, None),
+              "anims.glb": (None, None),
               "fab_scifi.glb": (8, 1110),
               "fab_stage.glb": (9, 3146),
           }
@@ -100,16 +101,26 @@ jobs:
                   print(f"{name}: {parts} named parts, {triangles:,} triangles, {len(data):,} bytes")
               else:
                   print(f"{name}: {len(data):,} bytes, valid glTF 2.0 binary")
+          animation_data = (root / "anims.glb").read_bytes()
+          animation_json_length, animation_json_type = struct.unpack_from("<II", animation_data, 12)
+          if animation_json_type != 0x4E4F534A:
+              raise SystemExit("anims.glb: missing GLB JSON chunk")
+          animation_gltf = json.loads(animation_data[20:20 + animation_json_length].decode("utf-8").rstrip())
+          animation_count = len(animation_gltf.get("animations", []))
+          if animation_count == 0:
+              raise SystemExit("anims.glb: original animation library contains no clips")
+          print(f"anims.glb: {animation_count} animation clips, {len(animation_data):,} bytes")
           print(f"Original extracted assets: {len(manifest['assets'])}; extractor warnings: {len(manifest['warnings'])}")
           PY
 
       - name: Stage original full-quality player, commentators, and studio geometry
         run: |
-          mkdir -p godot/assets/characters godot/assets/commentators godot/assets/studio
+          mkdir -p godot/assets/characters godot/assets/commentators godot/assets/animations godot/assets/studio
           cp godot/assets/converted/player.glb godot/assets/characters/player.glb
           cp godot/assets/converted/rp_claudia_glb.glb godot/assets/commentators/rp_claudia.glb
           cp godot/assets/converted/rp_eric_glb.glb godot/assets/commentators/rp_eric.glb
           cp godot/assets/converted/rp_carla_glb.glb godot/assets/commentators/rp_carla.glb
+          cp godot/assets/converted/anims.glb godot/assets/animations/anims.glb
           cp godot/assets/converted/fab_scifi.glb godot/assets/studio/fab_scifi.glb
           cp godot/assets/converted/fab_stage.glb godot/assets/studio/fab_stage.glb
 
@@ -136,12 +147,13 @@ jobs:
           "$GODOT_BIN" --headless --path godot res://scenes/player_preview.tscn --quit-after 3
           "$GODOT_BIN" --headless --path godot res://scenes/commentator_preview.tscn --quit-after 3
           "$GODOT_BIN" --headless --path godot res://scenes/studio_geometry_preview.tscn --quit-after 3
+          "$GODOT_BIN" --headless --path godot res://scenes/animation_pack_preview.tscn --quit-after 3
 
       - name: Commit imported GLBs to the Godot port branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add godot/assets/characters/player.glb godot/assets/commentators/*.glb godot/assets/studio/*.glb
+          git add godot/assets/characters/player.glb godot/assets/commentators/*.glb godot/assets/animations/*.glb godot/assets/studio/*.glb
           if ! git diff --cached --quiet; then
             git commit -m "Import original player, commentator, and studio assets"
             git push origin HEAD:godot-port
