@@ -6067,8 +6067,7 @@ TAB.news=()=>{const i=Math.min(view.issue,L.news.length-1),n=L.news[i];if(!n)ret
  return `<div class="paper"><div class="pnav"><button data-a="issue" data-v="${i+1}" ${i>=L.news.length-1?'disabled':''}>‹ Older</button><span>${i+1} / ${L.news.length}</span><button data-a="issue" data-v="${i-1}" ${i<=0?'disabled':''}>Newer ›</button></div>
  ${mast}${opts}
  <h1>${esc(n.head)}</h1>${n.deck?`<h2>${esc(n.deck)}</h2>`:''}
- ${n.cover?`<canvas class="cover" data-paint="cover" data-i="${i}" data-j="0" width="640" height="300"></canvas><p class="dim" style="font-size:12px;margin:2px 0 8px">${esc(n.cover.score||'')} ${n.cover.star?'· '+esc(n.cover.star.n)+' — '+esc(n.cover.star.line||''):''}</p>`:''}/* T87 caption comment was inside template literal, printed as text */
- <div class="cols">${n.body.map(p=>`<p>${esc(p)}</p>`).join('')}</div>
+ ${n.cover?`<canvas class="cover" data-paint="cover" data-i="${i}" data-j="0" width="640" height="300"></canvas><p class="dim" style="font-size:12px;margin:2px 0 8px">${esc(n.cover.score||'')} ${n.cover.star?'· '+esc(n.cover.star.n)+' — '+esc(n.cover.star.line||''):''}</p>`:''} <div class="cols">${n.body.map(p=>`<p>${esc(p)}</p>`).join('')}</div>
  ${stories.slice(1).map((s,j)=>storyHtml(s,j+1)).join('')}
  <div class="sides">${n.sides.map(s=>`<div class="side"><h4>${esc(s.h)}</h4>${s.t?`<p>${esc(s.t)}</p>`:''}${s.list?`<ul>${s.list.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}</div>`).join('')}</div></div>`;};
 TAB.sched=()=>{const u=L.userTid,wsel=view.wk==null?Math.min(L.week,L.schedule.length-1):view.wk;let h=`<div class="card"><h3>Your schedule</h3>`;
