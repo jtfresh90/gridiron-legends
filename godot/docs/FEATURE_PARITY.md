@@ -22,12 +22,13 @@ A feature is not checked just because it exists in the browser source.
 - [x] Versioned local save-file foundation.
 - [x] Source model archive and asset manifest.
 - [x] GLB/texture extraction tool and unit tests.
+- [x] Custom Fab geometry converter; all 17 source parts and 4,256 source triangles carried into GLB without mesh reduction.
+- [ ] Reconstruct exact custom studio material parameters and placement; the source payload omits UVs, image textures, and PBR scalar values.
 - [x] 54 original binary/model/texture assets extracted with zero extractor warnings.
 - [x] Godot 4.8 headless editor import and main-menu smoke test.
 - [x] Original player GLB imported and audited: 1 Skeleton3D, 41 bones, 6 mesh nodes, 11 mesh surfaces, all 11 with materials.
 - [x] Three commentator GLBs imported and audited: 1 Skeleton3D and 88 bones each; 1 mesh surface with material each.
 - [ ] Validate player skin-weight deformation, bind pose, and animation retargeting in motion.
-- [ ] Convert the custom Fab sci-fi studio and stage geometry; source files remain preserved.
 - [ ] Rebuild and visually compare complete stadium, sideline, crowd, and studio scenes.
 
 ## Modes, leagues, and management
@@ -89,7 +90,8 @@ A feature is not checked just because it exists in the browser source.
 ## Broadcast, studio, and presentation
 
 - [x] Import and audit all three original commentator character GLBs (88-bone rigs).
-- [ ] Convert and rebuild the complete studio set, including its custom procedural geometry.
+- [x] Convert the original custom Fab studio geometry to GLB, preserving all 17 source mesh parts and 4,256 triangles.
+- [ ] Rebuild and visually compare the complete studio set, material fidelity, and set placement.
 - [ ] Studio cameras, anchor animations, and synchronized speech.
 - [ ] Play-by-play, analyst, sideline reporter, and weekly-show presentation.
 - [ ] Voice playback, TTS fallback, commentary triggers, and audio mix.
