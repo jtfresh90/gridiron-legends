@@ -54,6 +54,12 @@ jobs:
             --mixamo82 ios-app/www/models/mixamo82.js \
             --output-dir godot/assets/converted
 
+      - name: Decompress original full-quality staff animation tracks
+        run: |
+          python godot/tools/extract_staff_animations.py \
+            --source ios-app/www/models/staffanim.js \
+            --output-dir godot/assets/converted
+
       - name: Convert original Fab studio geometry without mesh reduction
         run: |
           python godot/tools/convert_fab_geometry.py \
@@ -148,15 +154,30 @@ jobs:
               f"{animation_manifest['sideline_clip_count']} sideline clips, "
               f"{animation_manifest['supplemental_clip_count']} supplemental clips"
           )
+          staff_player = json.loads((root / "staffanim_player.json").read_text())
+          staff_sideliners = json.loads((root / "staffanim_sideliners.json").read_text())
+          if len(staff_player) != 14:
+              raise SystemExit("Expected 14 original compact player/staff clips.")
+          if set(staff_sideliners) != {"sophia", "nathan", "manuel"}:
+              raise SystemExit("STAFFANIM must retain all 3 original actor rigs.")
+          if any(len(clips) != 21 for clips in staff_sideliners.values()):
+              raise SystemExit("Expected 21 compact staff clips per original actor rig.")
+          print(
+              "STAFFANIM packs: "
+              f"{len(staff_player)} player clips, "
+              f"{sum(len(clips) for clips in staff_sideliners.values())} sideline clips"
+          )
           print(f"Original extracted assets: {len(manifest['assets'])}; extractor warnings: {len(manifest['warnings'])}")
           PY
 
       - name: Stage original full-quality player, commentators, and studio geometry
         run: |
-          mkdir -p godot/assets/characters godot/assets/commentators godot/assets/animations/fbx godot/assets/equipment/helmets/fbx godot/assets/studio
+          mkdir -p godot/assets/characters godot/assets/characters/sideline godot/assets/commentators godot/assets/animations/fbx godot/assets/equipment/helmets/fbx godot/assets/studio
           cp godot/assets/converted/peopleanim2_player.json godot/assets/animations/
           cp godot/assets/converted/peopleanim2_sideliners.json godot/assets/animations/
           cp godot/assets/converted/mixamo82.json godot/assets/animations/
+          cp godot/assets/converted/staffanim_player.json godot/assets/animations/
+          cp godot/assets/converted/staffanim_sideliners.json godot/assets/animations/
           rm -f godot/assets/animations/fbx/*.fbx godot/assets/animations/fbx/*.fbx.import
           cp godot/assets/converted/player.glb godot/assets/characters/player.glb
           cp godot/assets/converted/rp_claudia_glb.glb godot/assets/commentators/rp_claudia.glb
@@ -167,6 +188,11 @@ jobs:
             cp "godot/assets/converted/$clip.fbx" godot/assets/animations/fbx/
           done
           cp godot/assets/converted/helmet*.fbx godot/assets/equipment/helmets/fbx/
+          for actor in nathan manuel sophia; do
+            cp "godot/assets/converted/rp_${actor}_0.glb" "godot/assets/characters/sideline/${actor}.glb"
+            cp "godot/assets/converted/rp_${actor}_1.jpg" "godot/assets/characters/sideline/${actor}_dif.jpg"
+            cp "godot/assets/converted/rp_${actor}_2.png" "godot/assets/characters/sideline/${actor}_mask.png"
+          done
           cp godot/assets/converted/fab_scifi.glb godot/assets/studio/fab_scifi.glb
           cp godot/assets/converted/fab_stage.glb godot/assets/studio/fab_stage.glb
 
@@ -227,6 +253,12 @@ jobs:
           echo "$SIDELINE_ANIMATION_OUTPUT"
           if ! grep -q '"actor_count":3' <<< "$SIDELINE_ANIMATION_OUTPUT" || ! grep -q '"clip_count":69' <<< "$SIDELINE_ANIMATION_OUTPUT"; then
             echo "The complete 69-clip Renderpeople sideline animation pack did not validate."
+            exit 1
+          fi
+          SIDELINE_CHARACTER_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/sideline_character_preview.tscn --quit-after 3 2>&1)"
+          echo "$SIDELINE_CHARACTER_OUTPUT"
+          if ! grep -q '"actor_count":3' <<< "$SIDELINE_CHARACTER_OUTPUT" || ! grep -q '"animated_actor_count":3' <<< "$SIDELINE_CHARACTER_OUTPUT"; then
+            echo "The three original sideline character rigs and animation libraries did not validate."
             exit 1
           fi
 
