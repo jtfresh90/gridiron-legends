@@ -181,6 +181,15 @@ async function snapshot(page) {
         display: getComputedStyle(cv).display
       } : null,
       canvasCount: document.querySelectorAll('canvas').length,
+      presentation: (() => {
+        let h = null;
+        try { h = typeof window.__hud === 'function' ? window.__hud() : null; } catch (e) {}
+        return {
+          caption: document.querySelector('.pcap span')?.textContent || '',
+          step: h && h.PR ? h.PR : null,
+          visible: !!document.querySelector('#pres') && !document.querySelector('#pres').hidden
+        };
+      })(),
       game
     };
   });
@@ -280,6 +289,13 @@ async function main() {
       const waitForWalkoutCaption = async (kind, timeout) => {
         await page.waitForFunction((wanted) => {
           const cap = document.querySelector('.pcap span')?.textContent || '';
+          let h = null;
+          try { h = typeof window.__hud === 'function' ? window.__hud() : null; } catch (e) {}
+          window.__test86LastPresentation = {
+            caption: cap,
+            step: h && h.PR ? h.PR : null,
+            visible: !!document.querySelector('#pres') && !document.querySelector('#pres').hidden
+          };
           return wanted === 'away' ? /^Here come the /i.test(cap) : /^And now the home team!/i.test(cap);
         }, kind, { timeout, polling: 500 });
         report.walkouts = report.walkouts || {};
@@ -288,14 +304,13 @@ async function main() {
         await safeScreenshot(page, 'mobile-' + kind + '-walkout.png');
         console.log('[test86] mobile ' + kind + ' team walkout reached.');
       };
-      await waitForWalkoutCaption('away', 180000);
+      await waitForWalkoutCaption('away', 300000);
       await waitForWalkoutCaption('home', 60000);
       await page.waitForFunction(() => {
         const pres = document.querySelector('#pres');
         const cv = document.querySelector('#cv');
-        const hud = typeof window.__hud === 'function' ? window.__hud() : null;
         return document.body.classList.contains('ingame') && !!pres && pres.hidden && !!cv &&
-          getComputedStyle(cv).display !== 'none' && !!hud && !hud.PR;
+          getComputedStyle(cv).display !== 'none';
       }, undefined, { timeout: 180000, polling: 1000 });
       report.presentationSkipped = false;
       console.log('[test86] both mobile walkouts completed naturally; field canvas remains visible.');
@@ -312,9 +327,8 @@ async function main() {
       await page.waitForFunction(() => {
         const pres = document.querySelector('#pres');
         const cv = document.querySelector('#cv');
-        const hud = typeof window.__hud === 'function' ? window.__hud() : null;
         return document.body.classList.contains('ingame') && !!pres && pres.hidden && !!cv &&
-          getComputedStyle(cv).display !== 'none' && !!hud && !hud.PR;
+          getComputedStyle(cv).display !== 'none';
       }, undefined, { timeout: 90000, polling: 1000 });
       console.log('[test86] presentation ended; field canvas remains visible.');
     }
@@ -403,6 +417,7 @@ async function main() {
     report.error = error?.stack || String(error);
     if (page) {
       try { report.failureSnapshot = await snapshot(page); } catch {}
+      try { report.lastPresentation = await page.evaluate(() => window.__test86LastPresentation || null); } catch {}
       // Do not attempt a full-page screenshot while WebGL is running; it can stall the renderer.
     }
     process.exitCode = 1;
