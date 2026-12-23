@@ -5619,8 +5619,8 @@ function mkFolk(n,ht,hi){/* T74 folk tier: sideline folk decimated at clone time
  const B={root:w,obj:o,mix:null,acts:{},rp:true,folk:n,vis:0,cur:''};if(m.skin){B.mix=new T.AnimationMixer(o);m.an.forEach((c,i)=>{B.acts['own'+i]=B.mix.clipAction(c);});const fc=m.rig&&FOLK.clips[m.rig];if(fc)for(const k in fc)B.acts[k]=B.mix.clipAction(fc[k]);}
  o.traverse(q=>{if(q.isMesh){q.frustumCulled=!q.isSkinnedMesh;q.onBeforeRender=()=>{B.vis=FRAME;};if(!hi)try{if(!Array.isArray(q.material)&&(!q.geometry.groups||q.geometry.groups.length<=1)&&!(q.geometry.userData&&q.geometry.userData.rpDec))q.geometry=(window.__FDEC=window.__FDEC||{})[q.geometry.uuid]||(window.__FDEC[q.geometry.uuid]=rpDecGeo(q.geometry));}catch(e){}}});return B;}
 function folkFace(B,x,z,tx,tz){B.root.position.set(x,B.root.position.y,z);B.root.rotation.y=Math.atan2(tx-x,tz-z)+((FOLK_FIX[B.folk]||{}).yaw||0);}
-function buildFabFolk(){if(FOLKB)for(const B of FOLKB.all)if(B.root.parent)B.root.parent.remove(B.root);FOLKB={all:[],anim:[]};const ru=G.rules(),W=ru.W,L=ru.L,EZ=ru.EZ,TM=G.teams(),H=TM[0],cz=-L/2;
- const add=(n,ht,x,z,tx,tz,k,y)=>{const B=mkFolk(n,ht);if(!B)return null;if(y)B.root.position.y=y;folkFace(B,x,z,tx,tz);scene.add(B.root);FOLKB.all.push(B);if(B.mix){const a=k&&B.acts[k]?k:Object.keys(B.acts)[0];if(a){playAct(B,a,0);B.mix.update(Math.random()*3);}FOLKB.anim.push(B);}return B;};
+function buildFabFolk(){if(FOLKB)for(const B of FOLKB.all)if(B.root.parent)B.root.parent.remove(B.root);FOLKB={all:[],anim:[],q:[]};const ru=G.rules(),W=ru.W,L=ru.L,EZ=ru.EZ,TM=G.teams(),H=TM[0],cz=-L/2;
+ const add=(n,ht,x,z,tx,tz,k,y)=>{const pending={fan:0,mix:{timeScale:1}};FOLKB.q.push(()=>{const B=mkFolk(n,ht);if(!B)return;if(y)B.root.position.y=y;folkFace(B,x,z,tx,tz);scene.add(B.root);FOLKB.all.push(B);if(B.mix){const a=k&&B.acts[k]?k:Object.keys(B.acts)[0];if(a){playAct(B,a,0);B.mix.update(Math.random()*3);}B.mix.timeScale=pending.mix.timeScale;FOLKB.anim.push(B);}if(pending.fan)B.fan=1;});return pending;};
  /* security: one officer at each corner of the field, on the track side, watching the stands */
  for(const sx of [-1,1])for(const zf of [-EZ-2.5,L+EZ+2.5])add('police',1.9,sx*(W/2+6.5),-zf,sx*(W/2+30),-zf+(zf<0?-12:12));
  /* pep band on a riser in team colours behind the far end line, left of the goalpost */
@@ -5639,9 +5639,9 @@ function buildFabFolk(){if(FOLKB)for(const B of FOLKB.all)if(B.root.parent)B.roo
  /* test71 posed Renderpeople: dennis (suit) + mei (binder) guests far EZ, fabienne suite family near EZ */
  {const zf=L+EZ+4.4,x0=-(W/2-10);add('dennis',1.92,x0,-zf,x0+1,cz);add('mei',1.78,x0+1.1,-zf+.2,x0,cz);}
  {const zf=-EZ-4.4,x0=(W/2-10);add('fabienne',1.82,x0,-zf,x0-1,cz);add('rep_f',1.8,x0-2.4,-zf,x0-2.4,cz);add('suit_003',null,x0+2.2,-zf+.2,x0+2.2,cz);add('hum_woman1',null,x0+3.4,-zf,x0+3.4,cz);}/* T77 suites/press people variety (scanned3/City Sample substitutes) */
- window.T23_FOLK={n:FOLKB.all.length,anim:FOLKB.anim.length,models:Object.keys(FOLK.M)};}
+ window.T23_FOLK={n:0,anim:0,pending:FOLKB.q.length,models:Object.keys(FOLK.M)};}
 function folkFrame(dt,S){if(detail<1||!scene)return;if(!FAB77.built)try{fabSideline(FAB77.cfg);}catch(e){}/* T77 retry until props land */if(FOLK.st!==2){if(!FOLK.st&&PPL.st===2)loadFolk();return;}if(!FOLKB){if(S&&S.phase==='live')return;buildFabFolk();}/* T75 folk cast never builds mid-live-play */
- for(const B of FOLKB.anim){if(B.fan){B.t=(B.t||0)-dt;if(B.t<=0){const big=S&&S.phase!=='live'&&Math.random()<.4;playAct(B,big?(Math.random()<.5?'cheer_v':'folk_clap'):(Math.random()<.3?'fan_phone':'folk_idle'),.4);B.t=3+Math.random()*5;}}bgUpdate(B,dt);}}
+ if(FOLKB.q&&FOLKB.q.length){try{FOLKB.q.shift()();}catch(e){}if(!FOLKB.q.length)window.T23_FOLK={n:FOLKB.all.length,anim:FOLKB.anim.length,pending:0,models:Object.keys(FOLK.M)};}/* T84 spread supplemental cast creation across frames */for(const B of FOLKB.anim){if(B.fan){B.t=(B.t||0)-dt;if(B.t<=0){const big=S&&S.phase!=='live'&&Math.random()<.4;playAct(B,big?(Math.random()<.5?'cheer_v':'folk_clap'):(Math.random()<.3?'fan_phone':'folk_idle'),.4);B.t=3+Math.random()*5;}}bgUpdate(B,dt);}}
 window.__t71={rp:()=>PPL.names.slice(),folk:()=>Object.keys(FOLK.M),folkInfo:()=>window.T23_FOLK||null,suite:()=>window.FIX10_SUITE||null,props:()=>({props:Object.keys(PROPS).filter(k=>PROPS[k]),jprops:Object.keys(JPROPS).filter(k=>JPROPS[k])}),mkrp:(l,h,n)=>mkRP(rpLook(l||{}),h,n),mkfolk:(n,h)=>mkFolk(n,h),scene:()=>scene,cam:()=>cam,T:()=>T,ren:()=>ren,loadPeople,loadFolk,studio:(H,A)=>buildStudio(H,A),rep:()=>REPORTER?REPORTER.nm||REPORTER.folk||'rp':null,decErr:()=>window.__rpDecErr||null};
 let SUBG=null,subPoss=null,REPORTER=null;
 function subFrame(dt,S){if(!S||!S.ents||!CH.opt||!mocap||detail<1)return;
@@ -5678,7 +5678,7 @@ function presWork(dt,cine){try{cine=cine||{};
  if(ti!=null)preWalkStaff(ti);
  if(!walk){const kt=(walkPre[1]&&walkPre[1].kitDone)?0:1;preWalkKit(kt);}/* T83 prebuild walk kit before walkout */
 }catch(e){}}
-function presReady(){return !preQ.length&&sideDone&&(detail<1||!!FOLKB);}
+function presReady(){return !preQ.length&&sideDone;}
 
 let walkG=null,TUNCFG=null;function V_TUN(ti){return TUNCFG?tunMode(TUNCFG,ti):'end';}function walkFrame(dt,ti,t){if(ti==null){if(walkG){for(const B of walkG.b){scene.remove(B.root);dispLater(B.root);}walkG=null;}return;}/* T79 disposal spread *//* T70 */if(!CH.opt||!mocap||detail<1)return;
  if(!walkG||walkG.ti!==ti){walkFrame(0,null);const TM=G.teams(),tm=TM[ti],L=G.rules().L,EZ=G.rules().EZ,W=G.rules().W,sd=ti===0?1:-1,r=(tm.roster||[]).slice().sort((a,b)=>b.ovr-a.ovr).slice(0,detail>1?22:10);walkG={ti,b:[],L,EZ,W,sd};
