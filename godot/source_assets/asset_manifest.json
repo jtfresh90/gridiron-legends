@@ -1,0 +1,514 @@
+{
+  "source_build": "testgpt",
+  "source_gh_pages_commit": "b555fa9de350f8254576273ef759313e2cc65336",
+  "source_index_blob": "b980c1ff39f103281fbeb26ee029d9bd02689dd8",
+  "shared_model_files_matching_ios_bundle": 90,
+  "shared_sources": [
+    {
+      "source": "../ios-app/www/models/anims.js",
+      "sha": "8639129e16864fa693138d5d000572c23789d5ab",
+      "size": 1187616
+    },
+    {
+      "source": "../ios-app/www/models/audio.js",
+      "sha": "b2ac189a88d55b128fb54972c47b1881b75f046b",
+      "size": 2283865
+    },
+    {
+      "source": "../ios-app/www/models/bleacher.js",
+      "sha": "93dd8935ec0dd69b16ed1c9757a7ab57cd1ccd85",
+      "size": 72529
+    },
+    {
+      "source": "../ios-app/www/models/celebration.js",
+      "sha": "21fc2694adb6388d79e48617a3eedaecb37d70f0",
+      "size": 1752746
+    },
+    {
+      "source": "../ios-app/www/models/defender.js",
+      "sha": "ea52766391c13e536c2c8272c6e08da15919b8c1",
+      "size": 896343
+    },
+    {
+      "source": "../ios-app/www/models/defender_2.js",
+      "sha": "9bc48f6aa03841fadc5125471d33ed538f69f067",
+      "size": 945497
+    },
+    {
+      "source": "../ios-app/www/models/drop_kick.js",
+      "sha": "ab824c4d1e385375754c4a57b051d33313fceb05",
+      "size": 936196
+    },
+    {
+      "source": "../ios-app/www/models/fab_camera.js",
+      "sha": "3965cff0470cfcf184b3d0b54cde4b0473f9ff8a",
+      "size": 34310
+    },
+    {
+      "source": "../ios-app/www/models/fab_cap.js",
+      "sha": "b809af4c6cd14c345aa7e12495fd9f8c774471a4",
+      "size": 20232
+    },
+    {
+      "source": "../ios-app/www/models/fab_clipboard.js",
+      "sha": "47a9fbd2d63ea0b292d3261d886d2f6cd41e1076",
+      "size": 198614
+    },
+    {
+      "source": "../ios-app/www/models/fab_headset.js",
+      "sha": "d3c845072004673938e7b618207bc821f575e922",
+      "size": 751644
+    },
+    {
+      "source": "../ios-app/www/models/fab_tent.js",
+      "sha": "cfb0c4c9f91f377497a182359a75da0137d41714",
+      "size": 264271
+    },
+    {
+      "source": "../ios-app/www/models/falling_down.js",
+      "sha": "bf878e68a139b4a514bde13972dd0527b40823a4",
+      "size": 1122987
+    },
+    {
+      "source": "../ios-app/www/models/football_catch.js",
+      "sha": "cbefdf7d078d9a47a32c0c81e8228800dc400d2a",
+      "size": 996657
+    },
+    {
+      "source": "../ios-app/www/models/football_hike.js",
+      "sha": "38564f49cfb95b2b8218dd1e693aa10c9e093735",
+      "size": 843848
+    },
+    {
+      "source": "../ios-app/www/models/football_stance.js",
+      "sha": "d53b1b68ad442a5429e6b3ea1e19db9c9f6c5902",
+      "size": 732978
+    },
+    {
+      "source": "../ios-app/www/models/fp_anim.js",
+      "sha": "c969fc88fb648350097918594b2395528bde4cb8",
+      "size": 794621
+    },
+    {
+      "source": "../ios-app/www/models/fp_army.js",
+      "sha": "663ae4d6eb735f6e40d602ff01416bc3ab05cdc1",
+      "size": 903898
+    },
+    {
+      "source": "../ios-app/www/models/fp_band_0.js",
+      "sha": "fb42cee765441e2c29e3f02992a28013bb9e3f45",
+      "size": 426288
+    },
+    {
+      "source": "../ios-app/www/models/fp_band_1.js",
+      "sha": "0c74069a85ecfe83ee460e2fd35b26efd4f68da4",
+      "size": 531152
+    },
+    {
+      "source": "../ios-app/www/models/fp_band_2.js",
+      "sha": "efd801e08288501f329099aff7caf53b3c3b7012",
+      "size": 522508
+    },
+    {
+      "source": "../ios-app/www/models/fp_band_3.js",
+      "sha": "9c830078c8ed2160e67b7f4e27147eb2b57a0825",
+      "size": 541116
+    },
+    {
+      "source": "../ios-app/www/models/fp_hum_man1.js",
+      "sha": "c2dfcb3ef7ea057139207461719af2280c173ffa",
+      "size": 581070
+    },
+    {
+      "source": "../ios-app/www/models/fp_hum_man3.js",
+      "sha": "ec85097270df04885d36ce1bbc51eb5e9f292b34",
+      "size": 599074
+    },
+    {
+      "source": "../ios-app/www/models/fp_hum_woman1.js",
+      "sha": "b0966a9f4b3ca6496989997875433a6cd8e97d32",
+      "size": 743152
+    },
+    {
+      "source": "../ios-app/www/models/fp_hum_woman3.js",
+      "sha": "e4869b5329f706a069e7d17813be7af14506d186",
+      "size": 716580
+    },
+    {
+      "source": "../ios-app/www/models/fp_oldman.js",
+      "sha": "aa8f779dc4d1e6a0b1a5cbc36083760710f2a2d7",
+      "size": 3465280
+    },
+    {
+      "source": "../ios-app/www/models/fp_police.js",
+      "sha": "5d04448f66e8ab784ca3d7ccb11aa24e206c00ba",
+      "size": 668096
+    },
+    {
+      "source": "../ios-app/www/models/fp_rep_f.js",
+      "sha": "d0a141faa3986524e9042ce89c48d97e1cedec03",
+      "size": 4064219
+    },
+    {
+      "source": "../ios-app/www/models/fp_rumba.js",
+      "sha": "1f6cf7b8d45bc2733b6083dc5ad1e8e6bb96942c",
+      "size": 1056171
+    },
+    {
+      "source": "../ios-app/www/models/fp_suit_001.js",
+      "sha": "3ff3e871143c02f691eabe1f8d2fd917e9bc348b",
+      "size": 499970
+    },
+    {
+      "source": "../ios-app/www/models/fp_suit_002.js",
+      "sha": "bd00caff347ac60656cf157895912fb6d0639020",
+      "size": 536226
+    },
+    {
+      "source": "../ios-app/www/models/fp_suit_003.js",
+      "sha": "8cd65f2c14c6d0a9ca4cf00dd7e76d392e01da6b",
+      "size": 533106
+    },
+    {
+      "source": "../ios-app/www/models/fp_suit_004.js",
+      "sha": "594f1b2a89a04fde0962e54c39a37cd71ee1d197",
+      "size": 586394
+    },
+    {
+      "source": "../ios-app/www/models/fp_suit_006.js",
+      "sha": "fdc0598a537422121e92da4df7fc29ff7f6bc140",
+      "size": 551962
+    },
+    {
+      "source": "../ios-app/www/models/getting_up.js",
+      "sha": "7221cf687a6fe86b6ebe2c30d6b72273a9b9d2f1",
+      "size": 916797
+    },
+    {
+      "source": "../ios-app/www/models/helmet_bills.js",
+      "sha": "73a4c31a7d08cb5c0b76969b9b3cd81a22886329",
+      "size": 1077696
+    },
+    {
+      "source": "../ios-app/www/models/helmet_f7_54.js",
+      "sha": "eef5e25d546de108901a7717ee2e935e57ff021d",
+      "size": 1162219
+    },
+    {
+      "source": "../ios-app/www/models/helmet_football_helmet.js",
+      "sha": "98d26d8f69543d91636c02bfd03f35b42c28bf38",
+      "size": 697570
+    },
+    {
+      "source": "../ios-app/www/models/helmet_football_helmet_2.js",
+      "sha": "78c4e72005c51a1f6ea7fbd2e709daaeef0221b4",
+      "size": 1997924
+    },
+    {
+      "source": "../ios-app/www/models/helmet_helmet.js",
+      "sha": "afb17e416921b42de92842555a3e83a6ecdb491d",
+      "size": 543277
+    },
+    {
+      "source": "../ios-app/www/models/helmet_speedflex54.js",
+      "sha": "a8bd36f53b31ca508093d1c1fb2317989b3c6e82",
+      "size": 1171909
+    },
+    {
+      "source": "../ios-app/www/models/idle.js",
+      "sha": "920cff6f742faf2c76c2d63f598521ae8d80e60e",
+      "size": 1370679
+    },
+    {
+      "source": "../ios-app/www/models/jersey.js",
+      "sha": "91a853b79401f56bdbe83716a7ec323491f6a050",
+      "size": 107095
+    },
+    {
+      "source": "../ios-app/www/models/jogging.js",
+      "sha": "45ecd4db0bb1cc163908bb57156c6a306e093eda",
+      "size": 897978
+    },
+    {
+      "source": "../ios-app/www/models/kick.js",
+      "sha": "ad7f8b8b304dad53336bd53f1f047c7d3e1d431a",
+      "size": 721167
+    },
+    {
+      "source": "../ios-app/www/models/peopleanim2.js",
+      "sha": "966ecf394e8a9bd6c0d962ccfa596b1994ab86ed",
+      "size": 3799297
+    },
+    {
+      "source": "../ios-app/www/models/player.js",
+      "sha": "455575959a4d2445c98f9b34a99fce1e7064e0ce",
+      "size": 29
+    },
+    {
+      "source": "../ios-app/www/models/player_p1.js",
+      "sha": "ce739a2f75ac7d94984c1a1f2716510ff3dcc50a",
+      "size": 3444457
+    },
+    {
+      "source": "../ios-app/www/models/player_p2.js",
+      "sha": "c09119e1ed579c5cfee4acbd9ec0844d7f7a992b",
+      "size": 3444457
+    },
+    {
+      "source": "../ios-app/www/models/player_p3.js",
+      "sha": "4873d2cd2ae7c27e353135a7c4c9d37d35c9272e",
+      "size": 3444456
+    },
+    {
+      "source": "../ios-app/www/models/quarterback_pass.js",
+      "sha": "684f06de889caa9fbf56de977f94af533301e952",
+      "size": 3222220
+    },
+    {
+      "source": "../ios-app/www/models/receiver_catch.js",
+      "sha": "fce81c061adf8f578b02145d8a85edbde74257d8",
+      "size": 874097
+    },
+    {
+      "source": "../ios-app/www/models/rp_manuel.js",
+      "sha": "9051941ba95e394d686a6bd161ef2140ee95ae1d",
+      "size": 2970448
+    },
+    {
+      "source": "../ios-app/www/models/rp_nathan.js",
+      "sha": "086fbaf4beac3c75cbbe600d57016511aec61937",
+      "size": 2494828
+    },
+    {
+      "source": "../ios-app/www/models/rp_sophia.js",
+      "sha": "b2e636534124af06bb713665027cfd3b1090cc49",
+      "size": 2073508
+    },
+    {
+      "source": "../ios-app/www/models/running.js",
+      "sha": "b88ff581f99c1f54bb4ee9e4fd3d7b6df5619b81",
+      "size": 611538
+    },
+    {
+      "source": "../ios-app/www/models/running_backward.js",
+      "sha": "afd6d7477b8ba8b20ef27956c6c4a17d2d930aa6",
+      "size": 619203
+    },
+    {
+      "source": "../ios-app/www/models/seats.js",
+      "sha": "154a8a305bf680c627309563125354df995e8d18",
+      "size": 259723
+    },
+    {
+      "source": "../ios-app/www/models/shoe.js",
+      "sha": "b6c3aae95fd961894757bf2340480900efe0ee95",
+      "size": 17969
+    },
+    {
+      "source": "../ios-app/www/models/staffanim.js",
+      "sha": "7285cde3a3daa1f415e977db447af4ab06484d0a",
+      "size": 2641943
+    },
+    {
+      "source": "../ios-app/www/models/strafe_left.js",
+      "sha": "ebd09ec9db3d9eb038bc4ce40e945f5562a2e42b",
+      "size": 676266
+    },
+    {
+      "source": "../ios-app/www/models/strafe_right.js",
+      "sha": "8426584f2c779628d24863e18f8e6829e645b7d4",
+      "size": 676267
+    },
+    {
+      "source": "../ios-app/www/models/tackle.js",
+      "sha": "08f637a083363ee11ba9fa2791edcfb8b4c7dd33",
+      "size": 1045157
+    },
+    {
+      "source": "../ios-app/www/models/tex/asphalt_c.jpg",
+      "sha": "8b9d2b1cd5a07320d92e2a7c83e3b61b04b89cd6",
+      "size": 338505
+    },
+    {
+      "source": "../ios-app/www/models/tex/body_d.jpg",
+      "sha": "ebbd372a7872697036ba60b6c4db593b3b10fe92",
+      "size": 130777
+    },
+    {
+      "source": "../ios-app/www/models/tex/concrete_c.jpg",
+      "sha": "7228ea42ceb7592d4c3969313facba727c7dd4bd",
+      "size": 91328
+    },
+    {
+      "source": "../ios-app/www/models/tex/cotton_d.jpg",
+      "sha": "882fdc22195b6e9f960db3289a1542323b5bd2bc",
+      "size": 17342
+    },
+    {
+      "source": "../ios-app/www/models/tex/denim_d.jpg",
+      "sha": "f81668c4a2d6a7e7afb4dbca261fc5deadada696",
+      "size": 62541
+    },
+    {
+      "source": "../ios-app/www/models/tex/dirt_c.jpg",
+      "sha": "e8cfd6eec5c16ae55261c8cea2dc487c424e399b",
+      "size": 239784
+    },
+    {
+      "source": "../ios-app/www/models/tex/dirt_d.jpg",
+      "sha": "fc2ac31e89b6579c6ec914e056abb4670ff43bf1",
+      "size": 320150
+    },
+    {
+      "source": "../ios-app/www/models/tex/dirt_n.jpg",
+      "sha": "c16ccb065585a8d4480a371ff9d1dc04c779e105",
+      "size": 530035
+    },
+    {
+      "source": "../ios-app/www/models/tex/grass_d.jpg",
+      "sha": "4857a6479667cd9b6417f4642915d79fab73f39e",
+      "size": 558102
+    },
+    {
+      "source": "../ios-app/www/models/tex/grass_n.jpg",
+      "sha": "4c9e295765fadae59eebf8b1dfda94017c9b15ba",
+      "size": 464395
+    },
+    {
+      "source": "../ios-app/www/models/tex/grime.jpg",
+      "sha": "07f4b201c1b1954a10142d6fdb7da78c65d93b4c",
+      "size": 151793
+    },
+    {
+      "source": "../ios-app/www/models/tex/jersey_mask.png",
+      "sha": "cefb5e63c512c5b48416de7ef2e472437585a2e3",
+      "size": 10567
+    },
+    {
+      "source": "../ios-app/www/models/tex/jersey_n.jpg",
+      "sha": "9ec7c47c3f698a77b60b6cabb41f95167b816354",
+      "size": 74022
+    },
+    {
+      "source": "../ios-app/www/models/tex/jersey_shade.jpg",
+      "sha": "6d346b042659007a0358daf8d1d6856e4456576f",
+      "size": 115021
+    },
+    {
+      "source": "../ios-app/www/models/tex/leather_d.jpg",
+      "sha": "858b5e1e7a6d8b4024b2805098991b5ffbed597d",
+      "size": 77705
+    },
+    {
+      "source": "../ios-app/www/models/tex/mud_c.jpg",
+      "sha": "a03bc449e606c33c44f8bb33d67fcf6553e4bd20",
+      "size": 155157
+    },
+    {
+      "source": "../ios-app/www/models/tex/mud_d.jpg",
+      "sha": "866dbb8ae5bace01457ef7109b62a7dbea722634",
+      "size": 205168
+    },
+    {
+      "source": "../ios-app/www/models/tex/mud_n.jpg",
+      "sha": "5bc59275e4c72174e0e158f56e7fe609e8b93b04",
+      "size": 409087
+    },
+    {
+      "source": "../ios-app/www/models/tex/pants_mask.png",
+      "sha": "df45fe49310fc8b2f57300aab2e575eb8b4be9f5",
+      "size": 40500
+    },
+    {
+      "source": "../ios-app/www/models/tex/pants_shade.jpg",
+      "sha": "3adc00a90cb704e72663d2d0126d642617bf7746",
+      "size": 113829
+    },
+    {
+      "source": "../ios-app/www/models/tex/prints.jpg",
+      "sha": "b49948818a290007877316e60398503f6e260f04",
+      "size": 101130
+    },
+    {
+      "source": "../ios-app/www/models/tex/smudge_s.jpg",
+      "sha": "908d4158326555430bab8f42f04f9c5b9e0062bf",
+      "size": 101093
+    },
+    {
+      "source": "../ios-app/www/models/tex/snow_d.jpg",
+      "sha": "fa13f3853988ab3ab8128fd8f9f40e65217ad580",
+      "size": 419326
+    },
+    {
+      "source": "../ios-app/www/models/tex/snow_n.jpg",
+      "sha": "33e33274f0659b73f3e4dce5c2317b6ca02782d7",
+      "size": 418170
+    },
+    {
+      "source": "../ios-app/www/models/tex/turf_d.jpg",
+      "sha": "65e18ad1c9118e5a37f392f2f3b0d2b231488e1c",
+      "size": 520022
+    },
+    {
+      "source": "../ios-app/www/models/tex/turf_n.jpg",
+      "sha": "94e16d082c7c3a9eb2d9345059ac1674e32d3155",
+      "size": 402673
+    }
+  ],
+  "testgpt_specific_sources": [
+    {
+      "source": "testgpt/models/crowd_amb.mp3",
+      "destination": "godot/source_assets/testgpt_models/crowd_amb.mp3",
+      "sha": "f132df0614b868de0fdabbc57b6aa6c53df0d60b",
+      "size": 180628
+    },
+    {
+      "source": "testgpt/models/crowd_cheer.mp3",
+      "destination": "godot/source_assets/testgpt_models/crowd_cheer.mp3",
+      "sha": "f94b01b1501a478941404924a0f69954c6f3bcbf",
+      "size": 120669
+    },
+    {
+      "source": "testgpt/models/crowd_rhythm.mp3",
+      "destination": "godot/source_assets/testgpt_models/crowd_rhythm.mp3",
+      "sha": "0b304685ea93b5e619c2a434db864afbebc9f8c6",
+      "size": 108687
+    },
+    {
+      "source": "testgpt/models/fab_scifi.js",
+      "destination": "godot/source_assets/testgpt_models/fab_scifi.js",
+      "sha": "898898f2dd2b8208fce9c1c5ab9c99599e7245c8",
+      "size": 23511
+    },
+    {
+      "source": "testgpt/models/fab_stage.js",
+      "destination": "godot/source_assets/testgpt_models/fab_stage.js",
+      "sha": "3602c8be7ec428a78fabcb4870144b1bd75b66d1",
+      "size": 72525
+    },
+    {
+      "source": "testgpt/models/rp_carla.js",
+      "destination": "godot/source_assets/testgpt_models/rp_carla.js",
+      "sha": "4059ae99e3cad759b3e8fe1e4a549f8be47b9d5a",
+      "size": 1398639
+    },
+    {
+      "source": "testgpt/models/rp_claudia.js",
+      "destination": "godot/source_assets/testgpt_models/rp_claudia.js",
+      "sha": "3a493de3427e1badcd4eaa1f3cccd94f48ea435d",
+      "size": 793269
+    },
+    {
+      "source": "testgpt/models/rp_eric.js",
+      "destination": "godot/source_assets/testgpt_models/rp_eric.js",
+      "sha": "28001480ce65c91f7bd36143937098c95b4cd9a0",
+      "size": 1180842
+    }
+  ],
+  "legacy_index": {
+    "source": "testgpt/index.html",
+    "destination": "godot/source_assets/legacy/testgpt_index.html",
+    "sha": "b980c1ff39f103281fbeb26ee029d9bd02689dd8",
+    "size": 1317553
+  }
+}
