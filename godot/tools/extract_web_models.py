@@ -27,7 +27,7 @@ CHUNK_RE = re.compile(
 
 DIRECT_B64_RE = re.compile(
     r'\[\s*["\'](?P<key>[A-Za-z0-9_-]+)["\']\s*\]\s*=\s*'
-    r'["\'](?P<data>[A-Za-z0-9+/=\r\n]{64,})["\']'
+    r'["\'](?P<data>[A-Za-z0-9+/=\r\n]{16,})["\']'
 )
 
 MIME_EXTENSIONS = {
