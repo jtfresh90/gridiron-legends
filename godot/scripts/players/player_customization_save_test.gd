@@ -15,6 +15,8 @@ func _run() -> void:
 	payload["test_marker"] = "preserve-existing-data"
 	_assert(SaveSystem.save_slot(payload, TEST_SLOT) == OK, "seed existing save payload")
 	service._players = {"player.home.qb": {"helmet_id": "speedflex"}}
+	_assert(service.get_or_create_helmet_id("player.home.qb", "f7") == "speedflex", "existing player choice overrides roster default")
+	_assert(service.get_or_create_helmet_id("player.away.qb", "f7") == "f7", "new player receives side-specific default")
 	_assert(service.save_equipment_for_test(TEST_SLOT) == OK, "save equipment into existing payload")
 	var loaded := SaveSystem.load_slot(TEST_SLOT)
 	_assert(String(loaded.get("test_marker", "")) == "preserve-existing-data", "preserve unrelated save data")

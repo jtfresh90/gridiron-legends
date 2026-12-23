@@ -21,6 +21,19 @@ func get_helmet_id(player_id: String) -> String:
 	return String(get_player_equipment(player_id).get("helmet_id", "speedflex"))
 
 
+func get_or_create_helmet_id(player_id: String, default_helmet_id: String = "speedflex") -> String:
+	if player_id.strip_edges().is_empty():
+		push_error("Cannot resolve equipment for an empty stable player ID.")
+		return "speedflex"
+	var current := get_player_equipment(player_id)
+	var stored_id := String(current.get("helmet_id", ""))
+	if _is_valid_helmet(stored_id):
+		return stored_id
+	var safe_default := default_helmet_id if _is_valid_helmet(default_helmet_id) else "speedflex"
+	_players[player_id] = {"helmet_id": safe_default}
+	return safe_default
+
+
 func set_helmet(player_id: String, helmet_id: String, player_node: Node3D = null, persist: bool = true) -> Dictionary:
 	if player_id.strip_edges().is_empty():
 		return {"ok": false, "error": "A stable player ID is required."}
@@ -39,7 +52,8 @@ func set_helmet(player_id: String, helmet_id: String, player_node: Node3D = null
 
 
 func apply_to_player(player_id: String, player_node: Node3D) -> Dictionary:
-	return HelmetEquipment.attach_to_player(player_node, get_helmet_id(player_id))
+	var helmet_id := get_or_create_helmet_id(player_id)
+	return HelmetEquipment.attach_to_player(player_node, helmet_id)
 
 
 func load_equipment() -> void:

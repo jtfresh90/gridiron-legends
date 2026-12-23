@@ -1,7 +1,6 @@
 extends Node3D
 
 const RulesEngine = preload("res://scripts/gameplay/football_rules_engine.gd")
-const HelmetEquipment = preload("res://scripts/players/player_helmet_equipment.gd")
 const PLAYER_SCENE_PATH := "res://assets/characters/player.glb"
 
 var _rules := RulesEngine.new()
@@ -123,8 +122,11 @@ func _build_full_lineups() -> void:
 			if index >= 11:
 				actor.rotation.y = PI
 			add_child(actor)
-			var helmet_id := "speedflex" if index < 11 else "f7"
-			var helmet_result: Dictionary = HelmetEquipment.attach_to_player(actor, helmet_id)
+			var side_id := "home" if index < 11 else "away"
+			var player_id := "match.%s.player.%02d" % [side_id, index % 11 + 1]
+			var default_helmet_id := "speedflex" if index < 11 else "f7"
+			var helmet_id := PlayerCustomization.get_or_create_helmet_id(player_id, default_helmet_id)
+			var helmet_result: Dictionary = PlayerCustomization.apply_to_player(player_id, actor)
 			if bool(helmet_result.get("ok", false)):
 				_helmet_instance_count += 1
 				if helmet_id == "speedflex":
@@ -139,6 +141,10 @@ func _build_full_lineups() -> void:
 		push_error("Full match lineup must contain 22 original player model instances; got %d." % index)
 	if _player_instance_count != 22:
 		push_error("Full match field failed to instantiate all 22 player models.")
+	# Persist newly assigned defaults once, after the full roster has been resolved.
+	var save_result: Error = PlayerCustomization.save_equipment()
+	if save_result != OK:
+		push_error("Could not persist match roster equipment defaults: %s" % error_string(save_result))
 
 
 func _build_hud() -> void:
