@@ -304,7 +304,37 @@ async function main() {
         await safeScreenshot(page, 'mobile-' + kind + '-walkout.png');
         console.log('[test86] mobile ' + kind + ' team walkout reached.');
       };
-      await waitForWalkoutCaption('away', 300000);
+      // Mobile players commonly tap through the broadcast cards. Advance those cards
+      // with real touchscreen taps, but stop as soon as the away walkout starts.
+      report.presentationAdvanceTaps = 0;
+      await page.waitForFunction(() => typeof window.__hud === 'function' && !!window.__hud()?.PR,
+        undefined, { timeout: 30000, polling: 500 });
+      let sawAway = false;
+      for (let i = 0; i < 24; i++) {
+        const view = await page.evaluate(() => {
+          const hud = typeof window.__hud === 'function' ? window.__hud() : null;
+          return {
+            caption: document.querySelector('.pcap span')?.textContent || '',
+            step: hud && hud.PR ? hud.PR : null,
+            presentationVisible: !!document.querySelector('#pres') && !document.querySelector('#pres').hidden
+          };
+        });
+        if (/^Here come the /i.test(view.caption)) { sawAway = true; break; }
+        if (view.step && view.step.cine === 'walk') {
+          await page.waitForFunction(() => /^Here come the /i.test(document.querySelector('.pcap span')?.textContent || ''),
+            undefined, { timeout: 15000, polling: 250 });
+          sawAway = true;
+          break;
+        }
+        if (!view.presentationVisible) break;
+        const r = await page.locator('#pres').boundingBox();
+        if (!r) throw new Error('Mobile pregame presentation surface is not tappable.');
+        await page.touchscreen.tap(Math.round(r.x + r.width * 0.5), Math.round(r.y + r.height * 0.82));
+        report.presentationAdvanceTaps++;
+        await page.waitForTimeout(650);
+      }
+      if (!sawAway) throw new Error('Mobile presentation did not advance to the away walkout after ' + report.presentationAdvanceTaps + ' screen taps.');
+      await waitForWalkoutCaption('away', 30000);
       await waitForWalkoutCaption('home', 60000);
       await page.waitForFunction(() => {
         const pres = document.querySelector('#pres');
