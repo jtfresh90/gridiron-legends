@@ -274,7 +274,7 @@ func advance_clock(state: Dictionary, seconds: float) -> Dictionary:
 	var rules: Dictionary = state["rules"]
 	var warning: float = float(rules["warning_seconds"])
 	var warnings_seen: Array = state["warning_periods_seen"]
-	if warning > 0.0 and before > warning and after <= warning and not warnings_seen.has(int(state["period"])):
+	if int(state["period"]) < 5 and warning > 0.0 and before > warning and after <= warning and not warnings_seen.has(int(state["period"])):
 		warnings_seen.append(int(state["period"]))
 		state["warning_periods_seen"] = warnings_seen
 		state["last_event"] = "clock_warning"
