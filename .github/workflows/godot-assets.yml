@@ -258,7 +258,7 @@ jobs:
             --asset assets/equipment/helmets/fbx/helmet_football_helmet.fbx \
             --asset assets/equipment/helmets/fbx/helmet_football_helmet_2.fbx \
             --asset assets/equipment/helmets/fbx/helmet_helmet.fbx \
-            --asset assets/equipment/helmets/fbx/helmet_speedflex54.fbx \
+            --asset assets/equipment/helmets/fbx/helmet_speedflex54.fbx
           "$GODOT_BIN" --headless --editor --path godot --import --quit
           "$GODOT_BIN" --headless --path godot --quit-after 3
           "$GODOT_BIN" --headless --path godot res://scenes/player_preview.tscn --quit-after 3
