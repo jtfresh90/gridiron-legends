@@ -269,7 +269,15 @@ jobs:
             exit 1
           fi
           if ! grep -q '"helmet_instances":22' <<< "$MATCH_FIELD_OUTPUT"; then
-            echo "The match field did not attach an original SpeedFlex helmet to all 22 players."
+            echo "The match field did not attach original helmets to all 22 players."
+            exit 1
+          fi
+          if ! grep -q '"helmet_speedflex_instances":11' <<< "$MATCH_FIELD_OUTPUT"; then
+            echo "The match field did not attach SpeedFlex to all 11 home players."
+            exit 1
+          fi
+          if ! grep -q '"helmet_f7_instances":11' <<< "$MATCH_FIELD_OUTPUT"; then
+            echo "The match field did not attach F7 to all 11 away players."
             exit 1
           fi
           set +e

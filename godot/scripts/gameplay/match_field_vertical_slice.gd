@@ -13,6 +13,8 @@ var _clock_label: Label
 var _action_buttons: Array[Button] = []
 var _player_instance_count: int = 0
 var _helmet_instance_count: int = 0
+var _helmet_speedflex_count: int = 0
+var _helmet_f7_count: int = 0
 
 
 func _ready() -> void:
@@ -27,6 +29,8 @@ func _ready() -> void:
 		"end_zone_depth_yards": 10,
 		"player_instances": _player_instance_count,
 		"helmet_instances": _helmet_instance_count,
+		"helmet_speedflex_instances": _helmet_speedflex_count,
+		"helmet_f7_instances": _helmet_f7_count,
 		"player_slots_per_side": 11,
 		"rule_preset": "pro",
 	}))
@@ -119,11 +123,16 @@ func _build_full_lineups() -> void:
 			if index >= 11:
 				actor.rotation.y = PI
 			add_child(actor)
-			var helmet_result: Dictionary = HelmetEquipment.attach_to_player(actor, "speedflex")
+			var helmet_id := "speedflex" if index < 11 else "f7"
+			var helmet_result: Dictionary = HelmetEquipment.attach_to_player(actor, helmet_id)
 			if bool(helmet_result.get("ok", false)):
 				_helmet_instance_count += 1
+				if helmet_id == "speedflex":
+					_helmet_speedflex_count += 1
+				else:
+					_helmet_f7_count += 1
 			else:
-				push_error("Could not attach the original SpeedFlex helmet to %s: %s" % [actor.name, helmet_result.get("error", "unknown error")])
+				push_error("Could not attach the original %s helmet to %s: %s" % [String(helmet_id).capitalize(), actor.name, helmet_result.get("error", "unknown error")])
 			_player_instance_count += 1
 			index += 1
 	if index != 22:
