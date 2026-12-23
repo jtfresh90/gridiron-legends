@@ -17,7 +17,7 @@ import struct
 from pathlib import Path
 from typing import Any
 
-FBX_MAGIC = b"Kaydara FBX Binary  \\x00\\x1a\\x00"
+FBX_MAGIC = b"Kaydara FBX Binary  \x00\x1a\x00"
 
 DATA_URI_RE = re.compile(r'data:(?P<mime>[^;,]+);base64,(?P<data>[A-Za-z0-9+/=\r\n]+)')
 FIELD_RE = re.compile(r'"(?P<field>glb|dif|mask|image|texture)"\s*:\s*"')
