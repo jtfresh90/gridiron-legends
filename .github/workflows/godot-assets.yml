@@ -268,6 +268,10 @@ jobs:
             echo "The match field did not instantiate the full 22-player lineup."
             exit 1
           fi
+          if ! grep -q '"helmet_instances":22' <<< "$MATCH_FIELD_OUTPUT"; then
+            echo "The match field did not attach an original SpeedFlex helmet to all 22 players."
+            exit 1
+          fi
           set +e
           FOOTBALL_RULES_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/gameplay/football_rules_headless_test.tscn --quit-after 3 2>&1)"
           FOOTBALL_RULES_EXIT=$?
@@ -293,6 +297,12 @@ jobs:
           echo "$HELMET_AUDIT_OUTPUT"
           if ! grep -q '"helmet_count":6' <<< "$HELMET_AUDIT_OUTPUT"; then
             echo "Not all six original helmet models passed geometry/material import validation."
+            exit 1
+          fi
+          HELMET_PLAYER_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/helmet_player_preview.tscn --quit-after 3 2>&1)"
+          echo "$HELMET_PLAYER_OUTPUT"
+          if ! grep -q '"speedflex":true' <<< "$HELMET_PLAYER_OUTPUT" || ! grep -q '"f7":true' <<< "$HELMET_PLAYER_OUTPUT"; then
+            echo "The original SpeedFlex and F7 helmets did not both attach to the player's head bone."
             exit 1
           fi
           "$GODOT_BIN" --headless --path godot res://scenes/animation_pack_preview.tscn --quit-after 3
@@ -346,7 +356,7 @@ jobs:
           sudo apt-get install -y xvfb libgl1-mesa-dri
           export GL_SCREENSHOT_DIR="$GITHUB_WORKSPACE/godot/screenshots"
           mkdir -p "$GL_SCREENSHOT_DIR"
-          for scene in player_preview player_animation_preview commentator_preview sideline_character_preview studio_geometry_preview gameplay/match_field_vertical_slice; do
+          for scene in player_preview helmet_player_preview player_animation_preview commentator_preview sideline_character_preview studio_geometry_preview gameplay/match_field_vertical_slice; do
             echo "Rendering screenshot for $scene"
             xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 \
               "$GODOT_BIN" --path godot \
@@ -365,6 +375,7 @@ jobs:
           root = Path("godot/screenshots")
           expected = [
               "player_model.png",
+              "helmet_models.png",
               "player_animation.png",
               "commentators.png",
               "sideline_cast.png",

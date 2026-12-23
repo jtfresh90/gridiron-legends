@@ -1,0 +1,204 @@
+extends Node3D
+
+const PreviewFraming = preload("res://scripts/presentation/preview_framing.gd")
+const HelmetEquipment = preload("res://scripts/players/player_helmet_equipment.gd")
+
+const PLAYER_MODEL_PATH := "res://assets/characters/player.glb"
+const PLAYER_DISPLAY_SCALE := 0.009
+
+var _failures: Array[String] = []
+var _result_rows: Array[Dictionary] = []
+
+
+func _ready() -> void:
+	PreviewFraming.setup_preview_environment(self)
+	var player_scene := ResourceLoader.load(PLAYER_MODEL_PATH) as PackedScene
+	if player_scene == null:
+		push_error("Could not load the original full-quality player GLB for the helmet preview.")
+		get_tree().quit(1)
+		return
+
+	_add_equipped_player(player_scene, "speedflex", "SpeedFlexPlayer", Vector3(-0.92, 0.0, 0.0))
+	_add_equipped_player(player_scene, "f7", "F7Player", Vector3(0.92, 0.0, 0.0))
+	_build_labels()
+
+	await get_tree().process_frame
+	for row_index in range(_result_rows.size()):
+		var row: Dictionary = _result_rows[row_index]
+		var actor := row["player"] as Node3D
+		var skeleton_nodes := actor.find_children("*", "Skeleton3D", true, false)
+		for skeleton_variant in skeleton_nodes:
+			var skeleton := skeleton_variant as Skeleton3D
+			if skeleton != null:
+				skeleton.force_update_all_bone_transforms()
+		var audit := _audit_equipment(actor, String(row["helmet_id"]))
+		audit["player"] = actor
+		_result_rows[row_index] = audit
+
+	PreviewFraming.frame_camera(self, 1.35)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_print_audit()
+	_capture_review_screenshot()
+
+	if not _failures.is_empty():
+		for failure in _failures:
+			push_error(failure)
+		get_tree().quit(1)
+
+
+func _add_equipped_player(player_scene: PackedScene, helmet_id: String, actor_name: String, actor_position: Vector3) -> void:
+	var actor := player_scene.instantiate() as Node3D
+	if actor == null:
+		_failures.append("%s: original player scene root is not Node3D." % actor_name)
+		return
+	actor.name = actor_name
+	actor.position = actor_position
+	actor.scale = Vector3.ONE * PLAYER_DISPLAY_SCALE
+	add_child(actor)
+
+	var attach_result: Dictionary = HelmetEquipment.attach_to_player(actor, helmet_id)
+	if not bool(attach_result.get("ok", false)):
+		_failures.append("%s: %s" % [actor_name, attach_result.get("error", "helmet attach failed")])
+		actor.queue_free()
+		return
+
+	_result_rows.append({"helmet_id": helmet_id, "player": actor})
+
+
+func _audit_equipment(player: Node3D, helmet_id: String) -> Dictionary:
+	var skeleton_nodes := player.find_children("*", "Skeleton3D", true, false)
+	if skeleton_nodes.is_empty():
+		return {"helmet_id": helmet_id, "ok": false, "error": "No player skeleton after instantiation."}
+	var skeleton := skeleton_nodes[0] as Skeleton3D
+	var head_index := skeleton.find_bone(HelmetEquipment.HEAD_BONE_NAME)
+	var attachment := skeleton.get_node_or_null(HelmetEquipment.ATTACHMENT_NAME) as BoneAttachment3D
+	if head_index < 0 or attachment == null:
+		return {"helmet_id": helmet_id, "ok": false, "error": "Head bone attachment was not created."}
+
+	var helmet_root := attachment.get_node_or_null(HelmetEquipment.MODEL_NODE_NAME)
+	if helmet_root == null:
+		return {"helmet_id": helmet_id, "ok": false, "error": "Helmet model node is missing."}
+
+	var mesh_nodes := helmet_root.find_children("*", "MeshInstance3D", true, false)
+	var mesh_count := 0
+	var surface_count := 0
+	var material_surface_count := 0
+	var combined_bounds := AABB()
+	var has_bounds := false
+	var player_inverse := player.global_transform.affine_inverse()
+	for mesh_variant in mesh_nodes:
+		var mesh_instance := mesh_variant as MeshInstance3D
+		if mesh_instance == null or mesh_instance.mesh == null:
+			continue
+		mesh_count += 1
+		for surface_index in range(mesh_instance.mesh.get_surface_count()):
+			surface_count += 1
+			if mesh_instance.get_active_material(surface_index) != null:
+				material_surface_count += 1
+		var local_bounds := mesh_instance.get_aabb()
+		for corner_index in range(8):
+			var point := player_inverse * mesh_instance.global_transform * local_bounds.get_endpoint(corner_index)
+			if not has_bounds:
+				combined_bounds = AABB(point, Vector3.ZERO)
+				has_bounds = true
+			else:
+				combined_bounds = combined_bounds.expand(point)
+
+	var bounds_size := combined_bounds.size if has_bounds else Vector3.ZERO
+	var valid_geometry := (
+		mesh_count > 0
+		and surface_count > 0
+		and material_surface_count == surface_count
+		and has_bounds
+		and bounds_size.length_squared() > 0.000001
+	)
+	if not valid_geometry:
+		_failures.append("%s: imported helmet has missing geometry/materials or zero bounds." % helmet_id)
+
+	var bone_position_player_local := player_inverse * skeleton.global_transform * skeleton.get_bone_global_pose(head_index).origin
+	return {
+		"helmet_id": helmet_id,
+		"ok": valid_geometry,
+		"head_bone": HelmetEquipment.HEAD_BONE_NAME,
+		"mesh_nodes": mesh_count,
+		"surfaces": surface_count,
+		"surfaces_with_materials": material_surface_count,
+		"bounds_size_player_local": [bounds_size.x, bounds_size.y, bounds_size.z],
+		"bounds_center_player_local": [
+			combined_bounds.get_center().x,
+			combined_bounds.get_center().y,
+			combined_bounds.get_center().z,
+		] if has_bounds else [0.0, 0.0, 0.0],
+		"head_bone_position_player_local": [
+			bone_position_player_local.x,
+			bone_position_player_local.y,
+			bone_position_player_local.z,
+		],
+	}
+
+
+func _build_labels() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "HelmetPreviewLabels"
+	add_child(layer)
+
+	var title := Label.new()
+	title.text = "GRIDIRON LEGENDS  |  ORIGINAL HELMET MODELS"
+	title.position = Vector2(28.0, 18.0)
+	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_color_override("font_color", Color(0.96, 0.97, 1.0))
+	layer.add_child(title)
+
+	var speedflex_label := Label.new()
+	speedflex_label.text = "SPEEDFLEX 54"
+	speedflex_label.position = Vector2(250.0, 690.0)
+	speedflex_label.size = Vector2(420.0, 44.0)
+	speedflex_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	speedflex_label.add_theme_font_size_override("font_size", 28)
+	speedflex_label.add_theme_color_override("font_color", Color(0.97, 0.98, 1.0))
+	layer.add_child(speedflex_label)
+
+	var f7_label := Label.new()
+	f7_label.text = "F7 54"
+	f7_label.position = Vector2(930.0, 690.0)
+	f7_label.size = Vector2(420.0, 44.0)
+	f7_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	f7_label.add_theme_font_size_override("font_size", 28)
+	f7_label.add_theme_color_override("font_color", Color(0.97, 0.98, 1.0))
+	layer.add_child(f7_label)
+
+
+func _print_audit() -> void:
+	var speedflex_ok := false
+	var f7_ok := false
+	var output_rows: Array[Dictionary] = []
+	for row in _result_rows:
+		var clean_row: Dictionary = row.duplicate()
+		clean_row.erase("player")
+		output_rows.append(clean_row)
+		if row.get("helmet_id") == "speedflex":
+			speedflex_ok = bool(row.get("ok", false))
+		elif row.get("helmet_id") == "f7":
+			f7_ok = bool(row.get("ok", false))
+	print("HELMET PLAYER PREVIEW: ", JSON.stringify({
+		"speedflex": speedflex_ok,
+		"f7": f7_ok,
+		"head_bone": HelmetEquipment.HEAD_BONE_NAME,
+		"models": output_rows,
+	}))
+
+
+func _capture_review_screenshot() -> void:
+	var directory := OS.get_environment("GL_SCREENSHOT_DIR")
+	if directory.is_empty():
+		directory = ProjectSettings.globalize_path("res://screenshots")
+	DirAccess.make_dir_recursive_absolute(directory)
+	var image := get_viewport().get_texture().get_image()
+	if image != null and not image.is_empty():
+		var screenshot_path := directory.path_join("helmet_models.png")
+		var error := image.save_png(screenshot_path)
+		if error == OK:
+			print("HELMET PLAYER SCREENSHOT SAVED: ", screenshot_path)
+		else:
+			push_error("Failed to save helmet preview screenshot: %s" % error)

@@ -1,6 +1,7 @@
 extends Node3D
 
 const RulesEngine = preload("res://scripts/gameplay/football_rules_engine.gd")
+const HelmetEquipment = preload("res://scripts/players/player_helmet_equipment.gd")
 const PLAYER_SCENE_PATH := "res://assets/characters/player.glb"
 
 var _rules := RulesEngine.new()
@@ -11,6 +12,7 @@ var _down_label: Label
 var _clock_label: Label
 var _action_buttons: Array[Button] = []
 var _player_instance_count: int = 0
+var _helmet_instance_count: int = 0
 
 
 func _ready() -> void:
@@ -24,6 +26,7 @@ func _ready() -> void:
 		"field_width_yards": 53.33,
 		"end_zone_depth_yards": 10,
 		"player_instances": _player_instance_count,
+		"helmet_instances": _helmet_instance_count,
 		"player_slots_per_side": 11,
 		"rule_preset": "pro",
 	}))
@@ -116,6 +119,11 @@ func _build_full_lineups() -> void:
 			if index >= 11:
 				actor.rotation.y = PI
 			add_child(actor)
+			var helmet_result: Dictionary = HelmetEquipment.attach_to_player(actor, "speedflex")
+			if bool(helmet_result.get("ok", false)):
+				_helmet_instance_count += 1
+			else:
+				push_error("Could not attach the original SpeedFlex helmet to %s: %s" % [actor.name, helmet_result.get("error", "unknown error")])
 			_player_instance_count += 1
 			index += 1
 	if index != 22:
