@@ -182,6 +182,24 @@ jobs:
             echo "The original idle FBX rig was not checked against the player skeleton."
             exit 1
           fi
+          PLAYER_ANIMATION_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/player_animation_preview.tscn --quit-after 3 2>&1)"
+          echo "$PLAYER_ANIMATION_OUTPUT"
+          if ! grep -q "PLAYER ANIMATION LIBRARY BUILD:" <<< "$PLAYER_ANIMATION_OUTPUT"; then
+            echo "The complete player animation library did not build."
+            exit 1
+          fi
+          if ! grep -q '"retargeted_clip_count":48' <<< "$PLAYER_ANIMATION_OUTPUT"; then
+            echo "The player animation library does not contain all 48 original clips."
+            exit 1
+          fi
+          if ! grep -q "PLAYER ANIMATION POSE TEST run:" <<< "$PLAYER_ANIMATION_OUTPUT"; then
+            echo "The original running clip was not applied to the player skeleton."
+            exit 1
+          fi
+          if ! grep -q "PLAYER ANIMATION POSE TEST x_carry_run:" <<< "$PLAYER_ANIMATION_OUTPUT"; then
+            echo "The original GLB carry/run clip was not applied to the player skeleton."
+            exit 1
+          fi
 
       - name: Commit imported GLBs to the Godot port branch
         run: |
