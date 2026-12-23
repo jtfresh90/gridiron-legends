@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://cl1a3rclgtrst"
-path="res://.godot/imported/helmet_helmet.fbx-9c2a333dbec7283fc3f7ef718aca597c.scn"
+uid="uid://bj2b2s5sqi8ml"
+path="res://.godot/imported/helmet_speedflex54.fbx-1a7230e55535c944ef7323c93f1a6bee.scn"
 
 [deps]
 
-source_file="res://assets/animations/fbx/helmet_helmet.fbx"
-dest_files=["res://.godot/imported/helmet_helmet.fbx-9c2a333dbec7283fc3f7ef718aca597c.scn"]
+source_file="res://assets/equipment/helmets/fbx/helmet_speedflex54.fbx"
+dest_files=["res://.godot/imported/helmet_speedflex54.fbx-1a7230e55535c944ef7323c93f1a6bee.scn"]
 
 [params]
 

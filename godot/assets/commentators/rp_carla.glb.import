@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://ce7x8fw5gk0pd"
-path="res://.godot/imported/helmet_f7_54.fbx-19a27ecbf94bed56728462b6c1e5c88f.scn"
+uid="uid://j2knm5lpn4i5"
+path="res://.godot/imported/rp_carla.glb-84dbec49aa3c5847b7179ab0f4f99237.scn"
 
 [deps]
 
-source_file="res://assets/animations/fbx/helmet_f7_54.fbx"
-dest_files=["res://.godot/imported/helmet_f7_54.fbx-19a27ecbf94bed56728462b6c1e5c88f.scn"]
+source_file="res://assets/commentators/rp_carla.glb"
+dest_files=["res://.godot/imported/rp_carla.glb-84dbec49aa3c5847b7179ab0f4f99237.scn"]
 
 [params]
 
@@ -33,7 +33,7 @@ meshes/force_disable_compression=false
 skins/use_named_skins=true
 animation/import=true
 animation/fps=30
-animation/trimming=true
+animation/trimming=false
 animation/remove_immutable_tracks=true
 animation/import_rest_as_RESET=false
 import_script/path=""
@@ -41,7 +41,6 @@ materials/extract=0
 materials/extract_format=0
 materials/extract_path=""
 _subresources={}
-fbx/importer=0
-fbx/allow_geometry_helper_nodes=false
-fbx/embedded_image_handling=1
-fbx/naming_version=2
+gltf/naming_version=2
+gltf/embedded_image_handling=1
+gltf/texture_map_mode=1

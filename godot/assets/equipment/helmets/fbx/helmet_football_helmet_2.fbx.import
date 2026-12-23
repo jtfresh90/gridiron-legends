@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bcq68e6x14o7j"
-path="res://.godot/imported/helmet_football_helmet_2.fbx-db26c141addd5fd71e314c072cda7591.scn"
+uid="uid://d0lncsm1bw7hh"
+path="res://.godot/imported/helmet_football_helmet_2.fbx-3ff60be46b54bdb9f520ac3693f998b4.scn"
 
 [deps]
 
-source_file="res://assets/animations/fbx/helmet_football_helmet_2.fbx"
-dest_files=["res://.godot/imported/helmet_football_helmet_2.fbx-db26c141addd5fd71e314c072cda7591.scn"]
+source_file="res://assets/equipment/helmets/fbx/helmet_football_helmet_2.fbx"
+dest_files=["res://.godot/imported/helmet_football_helmet_2.fbx-3ff60be46b54bdb9f520ac3693f998b4.scn"]
 
 [params]
 
