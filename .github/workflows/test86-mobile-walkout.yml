@@ -41,7 +41,7 @@ jobs:
       - name: Wait for the current Pages deployment
         run: |
           for i in $(seq 1 60); do
-            if curl -fsSL "https://jtfresh90.github.io/gridiron-legends/test86/?cb=$i" | grep -Fq 'One hi-res RP clone per frame'; then
+            if curl -fsSL "https://jtfresh90.github.io/gridiron-legends/test86/?cb=$i" | grep -Fq 'T86-CROWD-BUILD55-ROLLBACK-COMPLETE'; then
               echo "The build55 suite/press restoration is live."
               exit 0
             fi
