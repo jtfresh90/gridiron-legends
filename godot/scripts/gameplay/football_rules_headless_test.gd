@@ -143,6 +143,33 @@ func _test_clock_warnings_and_periods(engine) -> void:
 
 
 func _test_overtime(engine) -> void:
+	var pro_regular: Dictionary = engine.create_match("pro", "Home", "Away", 15.0, 0, false)
+	pro_regular["period"] = 4
+	pro_regular["clock_seconds"] = 1.0
+	pro_regular["score"] = [21, 21]
+	engine.snap(pro_regular)
+	var pro_result: Dictionary = engine.advance_clock(pro_regular, 1.0)
+	_expect(pro_result["event"] == "overtime_started", "Tied Pro game must start timed overtime.")
+	_expect(String(pro_regular["phase"]) == "pre_snap" and int(pro_regular["period"]) == 5, "Pro timed overtime must accept a live snap in period five.")
+	_expect(is_equal_approx(float(pro_regular["clock_seconds"]), 600.0), "Regular-season Pro overtime must be ten minutes.")
+	engine.snap(pro_regular)
+	_expect(String(pro_regular["phase"]) == "live" and bool(pro_regular["clock_running"]), "Pro overtime snaps must run the game clock.")
+	pro_result = engine.advance_clock(pro_regular, 600.0)
+	_expect(pro_result["event"] == "game_over_tie" and bool(pro_regular["match_over"]), "A tied regular-season Pro overtime must finish tied at expiration.")
+
+	var pro_playoff: Dictionary = engine.create_match("pro", "Home", "Away", 15.0, 1, true)
+	pro_playoff["period"] = 4
+	pro_playoff["clock_seconds"] = 1.0
+	pro_playoff["score"] = [17, 17]
+	engine.snap(pro_playoff)
+	pro_result = engine.advance_clock(pro_playoff, 1.0)
+	_expect(pro_result["event"] == "overtime_started", "Tied Pro playoff game must start timed overtime.")
+	_expect(is_equal_approx(float(pro_playoff["clock_seconds"]), 900.0), "Pro playoff overtime must be fifteen minutes.")
+	engine.snap(pro_playoff)
+	pro_result = engine.advance_clock(pro_playoff, 900.0)
+	_expect(pro_result["event"] == "overtime_period_started", "A tied Pro playoff OT period must advance to another timed period.")
+	_expect(int(pro_playoff["period"]) == 6 and is_equal_approx(float(pro_playoff["clock_seconds"]), 900.0), "The next Pro playoff OT period must reset the full clock.")
+
 	var college: Dictionary = engine.create_match("college", "Home", "Away", 1.0, 0)
 	college["period"] = 4
 	college["clock_seconds"] = 1.0
