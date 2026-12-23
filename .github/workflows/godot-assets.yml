@@ -133,13 +133,18 @@ jobs:
 
       - name: Stage original full-quality player, commentators, and studio geometry
         run: |
-          mkdir -p godot/assets/characters godot/assets/commentators godot/assets/animations/fbx godot/assets/studio
+          mkdir -p godot/assets/characters godot/assets/commentators godot/assets/animations/fbx godot/assets/equipment/helmets/fbx godot/assets/equipment/helmets/textures godot/assets/studio
+          rm -f godot/assets/animations/fbx/*.fbx godot/assets/animations/fbx/*.fbx.import
           cp godot/assets/converted/player.glb godot/assets/characters/player.glb
           cp godot/assets/converted/rp_claudia_glb.glb godot/assets/commentators/rp_claudia.glb
           cp godot/assets/converted/rp_eric_glb.glb godot/assets/commentators/rp_eric.glb
           cp godot/assets/converted/rp_carla_glb.glb godot/assets/commentators/rp_carla.glb
           cp godot/assets/converted/anims.glb godot/assets/animations/anims.glb
-          cp godot/assets/converted/*.fbx godot/assets/animations/fbx/
+          for clip in idle running jogging running_backward strafe_left strafe_right tackle falling_down getting_up kick celebration football_catch football_stance football_hike defender quarterback_pass receiver_catch defender_2 drop_kick; do
+            cp "godot/assets/converted/$clip.fbx" godot/assets/animations/fbx/
+          done
+          cp godot/assets/converted/helmet*.fbx godot/assets/equipment/helmets/fbx/
+          cp godot/assets/converted/helmet*.png godot/assets/equipment/helmets/textures/
           cp godot/assets/converted/fab_scifi.glb godot/assets/studio/fab_scifi.glb
           cp godot/assets/converted/fab_stage.glb godot/assets/studio/fab_stage.glb
 
@@ -168,12 +173,13 @@ jobs:
           "$GODOT_BIN" --headless --path godot res://scenes/studio_geometry_preview.tscn --quit-after 3
           "$GODOT_BIN" --headless --path godot res://scenes/animation_pack_preview.tscn --quit-after 3
           "$GODOT_BIN" --headless --path godot res://scenes/fbx_animation_audit.tscn --quit-after 3
+          "$GODOT_BIN" --headless --path godot res://scenes/animation_retarget_audit.tscn --quit-after 3
 
       - name: Commit imported GLBs to the Godot port branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add godot/assets/characters/player.glb godot/assets/commentators/*.glb godot/assets/animations/ godot/assets/studio/*.glb
+          git add -A godot/assets/characters/ godot/assets/commentators/ godot/assets/animations/ godot/assets/equipment/ godot/assets/studio/
           if ! git diff --cached --quiet; then
             git commit -m "Import original player, commentator, and animation assets"
             git push origin HEAD:godot-port
