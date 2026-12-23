@@ -262,8 +262,15 @@ jobs:
             --asset assets/equipment/helmets/fbx/helmet_speedflex54.fbx
           "$GODOT_BIN" --headless --editor --path godot --import --quit
           "$GODOT_BIN" --headless --path godot --quit-after 3
+          set +e
           FOOTBALL_RULES_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/gameplay/football_rules_headless_test.tscn --quit-after 3 2>&1)"
+          FOOTBALL_RULES_EXIT=$?
+          set -e
           echo "$FOOTBALL_RULES_OUTPUT"
+          if [ "$FOOTBALL_RULES_EXIT" -ne 0 ]; then
+            echo "The native football rules engine process exited with status $FOOTBALL_RULES_EXIT."
+            exit "$FOOTBALL_RULES_EXIT"
+          fi
           if ! grep -q "FOOTBALL RULES ENGINE AUDIT:" <<< "$FOOTBALL_RULES_OUTPUT"; then
             echo "The native football rules engine audit did not complete."
             exit 1
