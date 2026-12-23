@@ -4,11 +4,11 @@ const ScreenshotCapture = preload("res://scripts/presentation/screenshot_capture
 const PreviewFraming = preload("res://scripts/presentation/preview_framing.gd")
 
 const COMMENTATOR_MODELS: Array[Dictionary] = [
-	{"path": "res://assets/commentators/rp_claudia.glb", "name": "Claudia"},
-	{"path": "res://assets/commentators/rp_eric.glb", "name": "Eric"},
-	{"path": "res://assets/commentators/rp_carla.glb", "name": "Carla"}
+	{"path": "res://assets/commentators/rp_claudia.glb", "name": "Claudia", "diffuse": "res://assets/commentators/rp_claudia_dif.jpg", "mask": "res://assets/commentators/rp_claudia_mask.jpg", "photo": true},
+	{"path": "res://assets/commentators/rp_eric.glb", "name": "Eric", "diffuse": "res://assets/commentators/rp_eric_dif.jpg", "mask": "res://assets/commentators/rp_eric_mask.jpg", "photo": true},
+	{"path": "res://assets/commentators/rp_carla.glb", "name": "Carla", "diffuse": "res://assets/commentators/rp_carla_dif.jpg", "mask": "res://assets/commentators/rp_carla_mask.jpg", "photo": true}
 ]
-const PREVIEW_X_POSITIONS := [-2.4, 0.0, 2.4]
+const PREVIEW_X_SPACING := 115.0
 
 func _ready() -> void:
 	PreviewFraming.setup_preview_environment(self)
@@ -27,10 +27,16 @@ func _ready() -> void:
 
 		var instance := packed_scene.instantiate()
 		instance.name = String(model_data["name"])
-		instance.position.x = PREVIEW_X_POSITIONS[index]
+		instance.position.x = (float(index) - 1.0) * PREVIEW_X_SPACING
 		add_child(instance)
+		var orientation_audit := PreviewFraming.orient_renderpeople_actor(instance)
+		if orientation_audit.is_empty():
+			failures.append("%s: legacy Renderpeople upright orientation could not be derived" % model_data["name"])
+		var texture_audit := _apply_original_diffuse(instance, model_data)
 
 		var audit := _audit_character(instance)
+		audit["orientation"] = orientation_audit
+		audit["texture"] = texture_audit
 		print("COMMENTATOR ASSET AUDIT %s: %s" % [model_data["name"], JSON.stringify(audit)])
 		if int(audit.get("skeleton_count", 0)) == 0:
 			failures.append("%s: no Skeleton3D imported" % model_data["name"])
@@ -54,6 +60,49 @@ func _capture_review_screenshot() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	ScreenshotCapture.save_viewport(get_viewport(), "commentators.png")
+
+
+func _apply_original_diffuse(root: Node, model_data: Dictionary) -> Dictionary:
+	var diffuse_path := String(model_data["diffuse"])
+	var mask_path := String(model_data["mask"])
+	var diffuse := load(diffuse_path) as Texture2D if ResourceLoader.exists(diffuse_path) else null
+	var mask := load(mask_path) as Texture2D if ResourceLoader.exists(mask_path) else null
+	if diffuse == null:
+		push_error("%s: original Renderpeople diffuse texture is missing." % model_data["name"])
+		return {"diffuse_loaded": false, "mask_loaded": mask != null}
+
+	var source_image := diffuse.get_image()
+	if source_image != null and not bool(model_data.get("photo", false)):
+		# The legacy RP photo models explicitly use flipY=false; the other
+		# Renderpeople models use the regular TextureLoader flipY=true path.
+		source_image.flip_y()
+		diffuse = ImageTexture.create_from_image(source_image)
+
+	var textured_surfaces := 0
+	for mesh_variant in root.find_children("*", "MeshInstance3D", true, false):
+		var mesh_instance := mesh_variant as MeshInstance3D
+		if mesh_instance == null or mesh_instance.mesh == null:
+			continue
+		for surface_index in range(mesh_instance.mesh.get_surface_count()):
+			var original := mesh_instance.get_active_material(surface_index)
+			var material := StandardMaterial3D.new()
+			if original is StandardMaterial3D:
+				material = (original as StandardMaterial3D).duplicate() as StandardMaterial3D
+			material.albedo_texture = diffuse
+			material.albedo_color = Color.WHITE
+			material.cull_mode = BaseMaterial3D.CULL_DISABLED
+			material.roughness = 0.62
+			material.metallic = 0.0
+			mesh_instance.set_surface_override_material(surface_index, material)
+			textured_surfaces += 1
+
+	return {
+		"diffuse_loaded": true,
+		"diffuse_size": diffuse.get_size(),
+		"mask_loaded": mask != null,
+		"mask_size": mask.get_size() if mask != null else Vector2i.ZERO,
+		"textured_surfaces": textured_surfaces,
+	}
 
 
 func _audit_character(root: Node) -> Dictionary:
