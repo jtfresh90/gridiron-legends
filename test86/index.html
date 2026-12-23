@@ -5044,7 +5044,7 @@ function rpDecGeo(g,div){/* T59R2-LOD RP people models are 16-23k tris each and 
  ng.setAttribute('position',new T.BufferAttribute(P,3));if(N)ng.setAttribute('normal',new T.BufferAttribute(N,3));if(U)ng.setAttribute('uv',new T.BufferAttribute(U,2));
  if(sa&&sw){ng.setAttribute('skinIndex',new T.BufferAttribute(SI,4));ng.setAttribute('skinWeight',new T.BufferAttribute(SW,4));}ng.setIndex(idx);if(g.groups&&g.groups.length)ng.groups=[{start:0,count:idx.length,materialIndex:0}];
  if(g.morphAttributes)ng.morphAttributes=g.morphAttributes;ng.userData.rpDec=1;return ng;}
-function mkRP(look,ht,name,hi){/* T74 RP tier: hi=studio commentators / press-box commentator figures / reporter keep full geometry; suite/sideline/coach/cheer/photo instances decimate via rpDecGeo even for RP_PHOTO models */const nm=name&&PPL.M[name]?name:rpPick(),m=nm&&PPL.M[nm];if(!m||!m.fix)return null;if(RP_NAT[nm])look=Object.assign({},look,RP_NAT[nm]);const o=T.SkeletonUtils.clone(m.so);let smR=null;o.traverse(q=>{if(q.isSkinnedMesh){try{q.geometry=hi?q.geometry:((window.__RPDEC=window.__RPDEC||{})[q.geometry.uuid]||(window.__RPDEC[q.geometry.uuid]=rpDecGeo(q.geometry)));}catch(e){window.__rpDecErr=String(e&&e.message||e);}smR=q;q.frustumCulled=true;q.castShadow=false;q.material=rpMat(m,look);if(!q.geometry.boundingSphere)q.geometry.computeBoundingSphere();}});
+function mkRP(look,ht,name,hi,keepLook){/* T74 RP tier: hi=studio commentators / press-box commentator figures / reporter keep full geometry; suite/sideline/coach/cheer/photo instances decimate via rpDecGeo even for RP_PHOTO models */const nm=name&&PPL.M[name]?name:rpPick(),m=nm&&PPL.M[nm];if(!m||!m.fix)return null;if(!keepLook&&RP_NAT[nm])look=Object.assign({},look,RP_NAT[nm]);const o=T.SkeletonUtils.clone(m.so);let smR=null;o.traverse(q=>{if(q.isSkinnedMesh){try{q.geometry=hi?q.geometry:((window.__RPDEC=window.__RPDEC||{})[q.geometry.uuid]||(window.__RPDEC[q.geometry.uuid]=rpDecGeo(q.geometry)));}catch(e){window.__rpDecErr=String(e&&e.message||e);}smR=q;q.frustumCulled=true;q.castShadow=false;q.material=rpMat(m,look);if(!q.geometry.boundingSphere)q.geometry.computeBoundingSphere();}});
  const w=new T.Group(),inner=new T.Group();inner.add(o);w.add(inner);const s=((ht||(nm==='sophia'?65:70))/36)/m.fix.h;inner.quaternion.copy(m.fix.q);inner.scale.setScalar(s);inner.position.y=-m.fix.y0*s;
  const mix=new T.AnimationMixer(o),acts={},cl=PPL.clips.rp[nm]||{};for(const k in cl)acts[k]=mix.clipAction(cl[k]);
  const B={root:w,mix,acts,obj:o,head:o.getObjectByName('head'),rp:true,nm,cur:'',curA:null,vis:0};if(smR){const sR=smR.geometry.boundingSphere;sR.radius=Math.max(sR.radius,(m.fix.h||170)*.75);smR.onBeforeRender=()=>{B.vis=FRAME;};}return B;}
@@ -5223,7 +5223,7 @@ function buildSuitePeople(cfg){
   look.skin=Art.SKIN[Math.floor(rnd()*Art.SKIN.length)];
   look.hair=FAN_HAIR[Math.floor(rnd()*FAN_HAIR.length)];
   let B=null;
-  try{B=mkRP(look,68+Math.floor(rnd()*5),PPL.names[Math.floor(rnd()*PPL.names.length)],true);}catch(e){window.__suiteBuildErr=String(e&&e.message||e);}
+  try{B=mkRP(look,68+Math.floor(rnd()*5),PPL.names[Math.floor(rnd()*PPL.names.length)],true,true);/* build55 clothing assignment: keep team suit/polo palette */}catch(e){window.__suiteBuildErr=String(e&&e.message||e);}
   if(B){
    sl.g.add(B.root);B.root.position.set(sl.x,sl.y,sl.z);sl.g.updateMatrixWorld(true);
    const inv=new T.Matrix4().copy(sl.g.matrixWorld).invert(),ctr=new T.Vector3(0,0,-(dims?dims.L:100)/2).applyMatrix4(inv);
