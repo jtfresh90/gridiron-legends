@@ -5,6 +5,7 @@ const GLB_ANIMATION_PATH := "res://assets/animations/anims.glb"
 const FBX_DIRECTORY := "res://assets/animations/fbx/"
 const PLAYER_EXTRA_CLIPS_PATH := "res://assets/animations/peopleanim2_player.json"
 const SUPPLEMENTAL_CLIPS_PATH := "res://assets/animations/mixamo82.json"
+const STAFF_CLIPS_PATH := "res://assets/animations/staffanim_player.json"
 
 # This is the exact source mapping used by the legacy game's CLIPS table.
 const FBX_CLIPS: Array[Dictionary] = [
@@ -83,6 +84,13 @@ func _ready() -> void:
 		false,
 		1.0
 	)
+	var staff_count := _load_threejs_json_pack(
+		library,
+		STAFF_CLIPS_PATH,
+		"staff_",
+		false,
+		1.0
+	)
 	var add_error := animation_player.add_animation_library("", library)
 	if add_error != OK:
 		_fail("Could not register the retargeted player animation library: %s" % error_string(add_error))
@@ -103,6 +111,7 @@ func _ready() -> void:
 		"fbx_clips": fbx_count,
 		"additional_mixamo_clips": player_extra_count,
 		"supplemental_mixamo_clips": supplemental_count,
+		"staff_animation_clips": staff_count,
 		"retargeted_clip_count": clip_names.size(),
 		"retargeted_track_count": track_total,
 		"clip_names": clip_names,
@@ -117,12 +126,15 @@ func _ready() -> void:
 		_fail("Expected 35 original additional player clips; retargeted %d." % player_extra_count)
 	if supplemental_count != 8:
 		_fail("Expected 8 original supplemental Mixamo clips; retargeted %d." % supplemental_count)
-	var expected_total := glb_count + fbx_count + player_extra_count + supplemental_count
-	if clip_names.size() != expected_total or expected_total != 91:
-		_fail("The combined player library does not contain all 91 original source clips.")
+	if staff_count != 14:
+		_fail("Expected 14 original compact staff clips; retargeted %d." % staff_count)
+	var expected_total := glb_count + fbx_count + player_extra_count + supplemental_count + staff_count
+	if clip_names.size() != expected_total or expected_total != 105:
+		_fail("The combined player library does not contain all 105 original source clips.")
 
 	_validate_live_pose(animation_player, "run")
 	_validate_live_pose(animation_player, "x_carry_run")
+	_validate_live_pose(animation_player, "staff_coach_pace")
 
 	if not _failures.is_empty():
 		for failure in _failures:
