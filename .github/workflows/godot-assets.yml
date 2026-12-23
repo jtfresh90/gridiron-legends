@@ -237,8 +237,8 @@ jobs:
             echo "The complete player animation library did not build."
             exit 1
           fi
-          if ! grep -q '"retargeted_clip_count":91' <<< "$PLAYER_ANIMATION_OUTPUT"; then
-            echo "The player animation library does not contain all 91 original clips."
+          if ! grep -q '"retargeted_clip_count":105' <<< "$PLAYER_ANIMATION_OUTPUT"; then
+            echo "The player animation library does not contain all 105 original clips."
             exit 1
           fi
           if ! grep -q "PLAYER ANIMATION POSE TEST run:" <<< "$PLAYER_ANIMATION_OUTPUT"; then
