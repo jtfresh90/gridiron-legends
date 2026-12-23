@@ -57,10 +57,11 @@ func _ready() -> void:
 		var clip_count := 0
 		var track_count := 0
 		var mapped_track_count := 0
+		var skeleton_path := actor_root.get_path_to(skeleton)
 
 		for clip_name_variant in legacy_clips.keys():
 			var clip_name := String(clip_name_variant)
-			var converted := _convert_clip(legacy_clips[clip_name_variant], skeleton, bone_set)
+			var converted := _convert_clip(legacy_clips[clip_name_variant], skeleton, bone_set, skeleton_path)
 			if converted.get_track_count() == 0:
 				_failures.append("%s/%s: legacy actor clip has no matched skeleton tracks." % [actor_name, clip_name])
 				continue
@@ -78,7 +79,7 @@ func _ready() -> void:
 			var clip_name := String(clip_name_variant)
 			if library.has_animation(clip_name):
 				continue
-			var converted := _convert_clip(staff_clips[clip_name_variant], skeleton, bone_set)
+			var converted := _convert_clip(staff_clips[clip_name_variant], skeleton, bone_set, skeleton_path)
 			if converted.get_track_count() == 0:
 				_failures.append("%s/%s: compact staff clip has no matched skeleton tracks." % [actor_name, clip_name])
 				continue
@@ -148,7 +149,12 @@ func _read_json_dictionary(path: String) -> Dictionary:
 	return parsed
 
 
-func _convert_clip(clip_data: Variant, skeleton: Skeleton3D, bone_set: Dictionary) -> Animation:
+func _convert_clip(
+	clip_data: Variant,
+	skeleton: Skeleton3D,
+	bone_set: Dictionary,
+	skeleton_path: NodePath
+) -> Animation:
 	var animation := Animation.new()
 	if not clip_data is Dictionary:
 		return animation
@@ -187,10 +193,10 @@ func _convert_clip(clip_data: Variant, skeleton: Skeleton3D, bone_set: Dictionar
 			continue
 
 		var new_track_index := animation.add_track(track_type)
-		var skeleton_path := str(skeleton.get_path())
-		# This scene instance owns the player root; the path is made relative in
-		# _rebase_clip_paths after conversion when attached to the actor player.
-		animation.track_set_path(new_track_index, NodePath("Skeleton3D:" + bone_name))
+		animation.track_set_path(
+			new_track_index,
+			NodePath(str(skeleton_path) + ":" + bone_name)
+		)
 		animation.track_set_interpolation_type(new_track_index, Animation.INTERPOLATION_LINEAR)
 		for key_index in range(times.size()):
 			var key_time := float(times[key_index])
@@ -216,8 +222,6 @@ func _convert_clip(clip_data: Variant, skeleton: Skeleton3D, bone_set: Dictionar
 						float(values[offset + 2])
 					)
 				)
-	# All actor models are staged with their skeleton beneath a Rig node.
-	# The caller replaces this provisional path with the actual relative path.
 	return animation
 
 
