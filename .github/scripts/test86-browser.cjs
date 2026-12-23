@@ -330,6 +330,15 @@ async function main() {
       console.log('[test86] capturing close-up views of both sideline model groups.');
       await captureSidelineViews(page);
     }
+    console.log('[test86] allowing the full-quality player-body queue up to 120 seconds to drain.');
+    try {
+      await page.waitForFunction(() => Array.isArray(window.__pendBodies) && window.__pendBodies.length === 0,
+        undefined, { timeout: 120000, polling: 1000 });
+    } catch (queueError) {
+      console.log('[test86] player-body queue still pending after extended wait: ' + String(queueError.message || queueError));
+    }
+    state = await snapshot(page);
+    report.checkpoints.fieldStableAfterQueueWait = state;
 
     if (!state.ingame || state.appHidden !== true || state.canvas?.display === 'none') {
       throw new Error('Gameplay did not remain on the field after the presentation transition.');
