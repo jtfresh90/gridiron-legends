@@ -133,7 +133,7 @@ jobs:
 
       - name: Stage original full-quality player, commentators, and studio geometry
         run: |
-          mkdir -p godot/assets/characters godot/assets/commentators godot/assets/animations/fbx godot/assets/equipment/helmets/fbx godot/assets/equipment/helmets/textures godot/assets/studio
+          mkdir -p godot/assets/characters godot/assets/commentators godot/assets/animations/fbx godot/assets/equipment/helmets/fbx godot/assets/studio
           rm -f godot/assets/animations/fbx/*.fbx godot/assets/animations/fbx/*.fbx.import
           cp godot/assets/converted/player.glb godot/assets/characters/player.glb
           cp godot/assets/converted/rp_claudia_glb.glb godot/assets/commentators/rp_claudia.glb
@@ -144,7 +144,6 @@ jobs:
             cp "godot/assets/converted/$clip.fbx" godot/assets/animations/fbx/
           done
           cp godot/assets/converted/helmet*.fbx godot/assets/equipment/helmets/fbx/
-          cp godot/assets/converted/helmet*.png godot/assets/equipment/helmets/textures/
           cp godot/assets/converted/fab_scifi.glb godot/assets/studio/fab_scifi.glb
           cp godot/assets/converted/fab_stage.glb godot/assets/studio/fab_stage.glb
 
