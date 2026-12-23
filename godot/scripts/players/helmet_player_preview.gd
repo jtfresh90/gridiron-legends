@@ -4,7 +4,7 @@ const PreviewFraming = preload("res://scripts/presentation/preview_framing.gd")
 const HelmetEquipment = preload("res://scripts/players/player_helmet_equipment.gd")
 
 const PLAYER_MODEL_PATH := "res://assets/characters/player.glb"
-const PLAYER_DISPLAY_SCALE := 0.009
+const PLAYER_DISPLAY_SCALE := 1.0
 
 var _failures: Array[String] = []
 var _result_rows: Array[Dictionary] = []
@@ -18,8 +18,8 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 
-	_add_equipped_player(player_scene, "speedflex", "SpeedFlexPlayer", Vector3(-0.92, 0.0, 0.0))
-	_add_equipped_player(player_scene, "f7", "F7Player", Vector3(0.92, 0.0, 0.0))
+	_add_equipped_player(player_scene, "speedflex", "SpeedFlexPlayer", Vector3(-52.0, 0.0, 0.0))
+	_add_equipped_player(player_scene, "f7", "F7Player", Vector3(52.0, 0.0, 0.0))
 	_build_labels()
 
 	await get_tree().process_frame
@@ -152,7 +152,7 @@ func _build_labels() -> void:
 
 	var speedflex_label := Label.new()
 	speedflex_label.text = "SPEEDFLEX 54"
-	speedflex_label.position = Vector2(250.0, 690.0)
+	speedflex_label.position = Vector2(250.0, 825.0)
 	speedflex_label.size = Vector2(420.0, 44.0)
 	speedflex_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	speedflex_label.add_theme_font_size_override("font_size", 28)
@@ -161,7 +161,7 @@ func _build_labels() -> void:
 
 	var f7_label := Label.new()
 	f7_label.text = "F7 54"
-	f7_label.position = Vector2(930.0, 690.0)
+	f7_label.position = Vector2(930.0, 825.0)
 	f7_label.size = Vector2(420.0, 44.0)
 	f7_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	f7_label.add_theme_font_size_override("font_size", 28)
