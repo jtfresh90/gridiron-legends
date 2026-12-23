@@ -132,6 +132,7 @@ func _test_clock_warnings_and_periods(engine) -> void:
 	_expect(result["event"] == "clock_warning", "Canadian rules must emit a three-minute warning.")
 
 	var college: Dictionary = engine.create_match("college", "Home", "Away", 1.0, 0)
+	college["period"] = 2
 	college["clock_seconds"] = 5.0
 	engine.snap(college)
 	result = engine.advance_clock(college, 5.0)
