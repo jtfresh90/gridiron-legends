@@ -4954,7 +4954,7 @@ let chainM=null,chainClip=null;
    (coach pacing / arms folded / hands on hips / clapping / pointing / bewildered, referee signals, sideline cheering, bench
    sitting, walking). The clips were retargeted offline onto both skeletons (world-space rotation deltas with rest-direction
    alignment) and ship as compact quaternion tracks in models/staffanim.js. ===== */
-const PPL={st:0,cbs:[],clips:{mx:{},rp:{}},M:{},names:[]},RP_NAMES=['sophia','nathan','manuel','eric','carla','claudia'],RP_PHOTO={eric:1,carla:1,claudia:1},RP_NAT={eric:{skin:'#c89878',hair:'#3a2414'},carla:{skin:'#8a5a3c',hair:'#120c08'},claudia:{skin:'#e0b090',hair:'#c9a25f'}},RP_SHOE={sophia:[[0,0,135,115],[390,230,505,335]],nathan:[[355,355,490,470]],manuel:[]};
+const PPL={st:0,cbs:[],clips:{mx:{},rp:{}},M:{},names:[]},RP_NAMES=['sophia','nathan','manuel','eric','carla','claudia'],RP_LOAD_ORDER=['claudia','eric','nathan','sophia','manuel','carla'],RP_PHOTO={eric:1,carla:1,claudia:1},RP_NAT={eric:{skin:'#c89878',hair:'#3a2414'},carla:{skin:'#8a5a3c',hair:'#120c08'},claudia:{skin:'#e0b090',hair:'#c9a25f'}},RP_SHOE={sophia:[[0,0,135,115],[390,230,505,335]],nathan:[[355,355,490,470]],manuel:[]};
 function pplScript(src,cb){const s=document.createElement('script');s.src=src;s.onload=cb;s.onerror=cb;document.head.appendChild(s);}
 function b64u8(s){const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u;}
 function decAnim(e,name){const q=new Int16Array(b64u8(e.q).buffer),p=new Float32Array(b64u8(e.p).buffer),n=e.n,times=new Float32Array(n);for(let i=0;i<n;i++)times[i]=Math.min(e.dur,i/e.fps);const tr=[];
@@ -4963,8 +4963,8 @@ function decAnim(e,name){const q=new Int16Array(b64u8(e.q).buffer),p=new Float32
 /* loads the clip library, then each Renderpeople model in turn (models/rp_<name>.js: GLB + colour map + clothing mask) */
 function loadPeople(cb){if(PPL.st===2){if(cb)cb();return;}if(cb)PPL.cbs.push(cb);if(PPL.st)return;PPL.st=1;
  const fin=()=>{PPL.st=2;const c=PPL.cbs;PPL.cbs=[];for(const f of c)try{f();}catch(e){console.log('people cb',e);}};
- const one=(i)=>{if(i>=RP_NAMES.length||!T.GLTFLoader||!T.SkeletonUtils)return fin();const nm=RP_NAMES[i],go=()=>{const D=window.GLM&&GLM['rp_'+nm];if(!D)return one(i+1);
-   try{new T.GLTFLoader().load(D.glb,g=>{const m={so:g.scene,tex:{},name:nm};try{prepRP(m);}catch(e){return one(i+1);}const im=new Image(),mk=new Image();let n=0;const d=()=>{if(++n===2){m.img=im.width?im:null;m.mask=mk.width?mk:null;PPL.M[nm]=m;PPL.names.push(nm);delete GLM['rp_'+nm];one(i+1);}};im.onload=d;mk.onload=d;im.onerror=d;mk.onerror=d;im.src=D.dif;mk.src=D.mask;},undefined,()=>one(i+1));}catch(e){one(i+1);}};
+ const one=(i)=>{if(i>=RP_LOAD_ORDER.length||!T.GLTFLoader||!T.SkeletonUtils)return fin();const nm=RP_LOAD_ORDER[i],go=()=>{const D=window.GLM&&GLM['rp_'+nm];if(!D)return one(i+1);
+   try{new T.GLTFLoader().load(D.glb,g=>{const m={so:g.scene,tex:{},name:nm};try{prepRP(m);}catch(e){return one(i+1);}const im=new Image(),mk=new Image();let n=0;const d=()=>{if(++n===2){m.img=im.width?im:null;m.mask=mk.width?mk:null;PPL.M[nm]=m;PPL.names.push(nm);PPL.names.sort((a,b)=>RP_NAMES.indexOf(a)-RP_NAMES.indexOf(b));delete GLM['rp_'+nm];one(i+1);}};im.onload=d;mk.onload=d;im.onerror=d;mk.onerror=d;im.src=D.dif;mk.src=D.mask;},undefined,()=>one(i+1));}catch(e){one(i+1);}};
   window.GLM&&GLM['rp_'+nm]?go():pplScript((RP_PHOTO[nm]?'models/':'../models/')+'rp_'+nm+'.js',go);};
  const step1=()=>{const A=window.STAFFANIM;if(A){for(const k in A.mx)try{if(!PPL.clips.mx[k])PPL.clips.mx[k]=decAnim(A.mx[k],k);}catch(e){}for(const nm in A.rp){PPL.clips.rp[nm]=PPL.clips.rp[nm]||{};/* T22: keep the new clips loaded just before (this used to wipe them) */for(const k in A.rp[nm])try{if(!PPL.clips.rp[nm][k])PPL.clips.rp[nm][k]=decAnim(A.rp[nm][k],k);}catch(e){}}window.STAFFANIM=null;}if(PPL.clips.rp.nathan)PPL.clips.rp.eric=PPL.clips.rp.nathan;if(PPL.clips.rp.sophia){PPL.clips.rp.carla=PPL.clips.rp.sophia;PPL.clips.rp.claudia=PPL.clips.rp.sophia;}one(0);};
  const st0=()=>loadPeopleAnim(step1);window.STAFFANIM?st0():pplScript('../models/staffanim.js',st0);}
@@ -5112,69 +5112,7 @@ function mkSProp(name,o){o=o||{};const P=SPROPS&&SPROPS[name];if(!P)return null;
   else if(k==='alu')m=km('SPALU',()=>new T.MeshPhongMaterial({color:q.c,shininess:70,specular:col('#666a70')}));
   else m=km('SP_'+k,()=>new T.MeshLambertMaterial({color:q.c,side:k==='team'?T.DoubleSide:T.FrontSide}));
   const ms=new T.Mesh(q.g,m);ms.castShadow=detail>1&&k!=='net';ms.receiveShadow=false;g.add(ms);}return g;}
-function loadProps(){loadSideProps();loadJProp('tent');loadJProp('camera');loadJProp('cap');for(const n of ['ftable','whiteboard','tablet','bench','trophy','scifi','stage','fsweat','msweat','sjacket','bjacket','vjacket','leggings','sneakers','sportshoe'])loadJProp(n);/* T77 Fab overhaul props */loadProp('headset',(w,o,z,b)=>{/* ear cups at the head's sides: width .30 yd ear to ear, band .17 yd above the cups */o.position.y+=z.y*.5-(z.y*.33);w.scale.set((window.HSW||.27)/z.x,(window.HSH||.225)/z.y,.175/z.z)/* T51r2-HEADSET between test50 floating (.34 wide, cups off the ears) and test51 buried (.205 wide, cups inside the hair): .27 wide puts cup faces outside the hair at the ears */;});
- loadProp('clipboard',(w,o,z)=>{/* letter-size board: ~.33 yd tall */w.scale.setScalar(.34/Math.max(z.x,z.z));});}
-
-/* ===== T77 FAB OVERHAUL (Joshua Dec 22): every Fab item from his annotated list that has a usable
-   local file, wired for variety across sideline / coaches / cheer / press / fans / suites.
-   Converted offline from his Fab downloads (vertex-cluster decimated, normalised max-dim=1):
-   ftable (folding tables), whiteboard, tablet, bench (old outdoor bench), trophy, scifi (sci-fi
-   studio set), stage (venue stage), fsweat (female sweatshirt), msweat (raglan sweatshirt),
-   sjacket (black sports jacket scan), bjacket (basketball jacket), vjacket (varsity jacket),
-   leggings, sneakers, sportshoe. No local file exists for: polo shirt, buildings pack, running
-   track pack, sitting-people pack, scanned-3, suites/press people pack, City Sample (yess),
-   indoor stadium, outdoor college env, video-camera tripods — those are covered procedurally
-   below (polo looks, env buildings/track/poles/wires/benches, sitting fan poses, Renderpeople +
-   folk variety in suites/press, indoor/college stadium-editor settings, tripod video cameras). */
-const FAB77={built:false,cfg:null};
-function fabUV(geo){if(geo.attributes.uv)return geo;const p=geo.attributes.position;geo.computeBoundingBox();const b=geo.boundingBox,sx=(b.max.x-b.min.x)||1,sy=(b.max.y-b.min.y)||1,uv=new Float32Array(p.count*2);for(let i=0;i<p.count;i++){uv[i*2]=(p.getX(i)-b.min.x)/sx;uv[i*2+1]=(p.getY(i)-b.min.y)/sy;}geo.setAttribute('uv',new T.BufferAttribute(uv,2));return geo;}/* T79 Fab geometry has no UVs; generate planar UVs so studio parts can carry textures */
-function fabMesh(name,color,sx,sy,sz,opts){const J=JPROPS[name];if(!J)return null;const g=new T.Group();
- for(const k in J.parts){if(opts&&opts.only&&!opts.only.includes(k))continue;const mat=(opts&&opts.mat)?opts.mat(k):km('F77'+name+color,()=>new T.MeshLambertMaterial({color:col(color),side:T.DoubleSide}));const m=new T.Mesh(fabUV(J.parts[k]),mat);m.castShadow=false;g.add(m);}/* T79 per-part materials + part filter */
- g.scale.set(sx,sy==null?sx:sy,sz==null?sx:sz);return g;}
-function fabInst(name,list,parent){/* list: {x,y,z,yaw,sx,sy,sz,color} — one InstancedMesh per part */
- const J=JPROPS[name];if(!J||!list.length)return 0;const M4=new T.Matrix4(),Q=new T.Quaternion(),up=new T.Vector3(0,1,0),P=new T.Vector3(),S=new T.Vector3(),C=new T.Color();let n=0;
- for(const k in J.parts){const im=new T.InstancedMesh(J.parts[k],new T.MeshLambertMaterial({color:0xffffff,side:T.DoubleSide}),list.length);
-  list.forEach((f,i)=>{Q.setFromAxisAngle(up,f.yaw||0);P.set(f.x,f.y||0,f.z);S.set(f.sx,f.sy==null?f.sx:f.sy,f.sz==null?f.sx:f.sz);M4.compose(P,Q,S);im.setMatrixAt(i,M4);im.setColorAt(i,C.copy(col(f.color||'#ffffff')));});
-  im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;im.frustumCulled=false;(parent||scene).add(im);n++;}
- return n;}
-function fabWeather(){try{return skyS?(skyS.ptyp||skyS.tgt):'clear';}catch(e){return 'clear';}}
-/* sideline + suites/press + tent + video cameras + garment variety. Retried from folkFrame until
-   the prop scripts arrive; built once per stadium build (FAB77.built reset in build0). */
-function fabSideline(cfg){if(FAB77.built||!scene||detail<1)return;FAB77.cfg=cfg||FAB77.cfg;cfg=FAB77.cfg;if(!cfg)return;
- const need=['ftable','whiteboard','tablet','bench','fsweat','msweat','sjacket','vjacket','leggings','sneakers','sportshoe'];
- if(need.some(n=>!JPROPS[n]))return; /* props still loading — folkFrame retries */
- FAB77.built=true;const ru=cfg.rules,W=ru.W,L=ru.L,EZ=ru.EZ,wx=fabWeather(),cold=(wx==='rain'||wx==='snow');
- const R=fanRnd(77022),pk=a=>a[Math.floor(R()*a.length)];
- [[cfg.home,1],[cfg.away,-1]].forEach(([t,sd])=>{const xa=W/2+2;
-  /* garment variety on the team-area staff line: female sweatshirt / raglan sweatshirt /
-     sports jacket / varsity jacket / basketball jacket shells in team + casual colours,
-     leggings on some, sneakers / sports shoes at the feet. Rain/snow: sports jackets for all. */
-  /* T87: no detached clothing shells (floating headless jackets/leggings) — staff bodies carry clothing */
-  /* whiteboards on both sidelines + old outdoor bench under the medical tent + folding table by the bench */
-  for(const wz of [L/2-14,L/2+14]){const wb=fabMesh('whiteboard','#f4f6f8',1.9,1.9,1.9);if(wb){wb.position.set(sd*(xa+8.9),0,-wz);wb.rotation.y=sd>0?-Math.PI/2:Math.PI/2;scene.add(wb);}}
-  const bn=fabMesh('bench','#8a6a4a',2.2,2.2,2.2);if(bn){bn.position.set(sd*(xa+8.8),0,-(L/2+20.5));bn.rotation.y=sd>0?Math.PI/2:-Math.PI/2;scene.add(bn);}/* T77 old outdoor bench under the tent */
-  const ft=fabMesh('ftable','#e8e8e8',2.4,2.4,2.4);if(ft){ft.position.set(sd*(xa+8.4),0,-(L/2-6));ft.rotation.y=Math.PI/2;scene.add(ft);}
-  /* video cameras on tripods: sideline video people (Fab camera body + procedural tripod) */
-  for(const vz of [L*.32,L*.68]){const vx=sd*(W/2+5.2),g=new T.Group();g.position.set(vx,0,-vz);g.rotation.y=sd>0?-Math.PI/2:Math.PI/2;scene.add(g);
-   for(let q=0;q<3;q++){const a=q*2.094,leg=mesh(new T.CylinderGeometry(.025,.025,1.7,6),mat('#22252a'),Math.sin(a)*.34,.85,Math.cos(a)*.34,g);leg.rotation.z=Math.sin(a)*.38;leg.rotation.x=-Math.cos(a)*.38;}
-   mesh(new T.BoxGeometry(.34,.3,.85),mat('#1b1d21'),0,1.78,0,g);const lens=mesh(new T.CylinderGeometry(.11,.13,.4,12),mat('#2a2e35'),0,1.78,.6,g);lens.rotation.x=Math.PI/2;
-   mesh(new T.BoxGeometry(.3,.2,.06),mat('#0b0f17'),0,2.02,-.3,g);const tally=mesh(new T.BoxGeometry(.07,.04,.02),new T.MeshBasicMaterial({color:col('#ff2a2a')}),0,1.98,.44,g);}});
- /* suites + press box: folding tables in front of suite/press rows, tablets + whiteboard in press */
- try{const byG=new Map();for(const sl of SUITESLOTS){if(!byG.has(sl.g))byG.set(sl.g,[]);byG.get(sl.g).push(sl);}
-  for(const [g,slots] of byG){slots.sort((a,b)=>a.x-b.x);const rows={};for(const sl of slots)(rows[sl.row||0]=rows[sl.row||0]||[]).push(sl);
-   for(const r in rows){const row=rows[r];for(let i=2;i<row.length;i+=6){const sl=row[i],ft=fabMesh('ftable','#dfe3e8',1.7,1.7,1.7);if(ft){ft.position.set(sl.x,sl.y,sl.z+.85);g.add(ft);}
-     if(!sl.bench&&i%12===2){const tb=fabMesh('tablet','#1b1d21',.28,.28,.28);if(tb){tb.position.set(sl.x+.3,sl.y+.78,sl.z+.8);tb.rotation.x=-.9;g.add(tb);}}}}}
- }catch(e){console.log('fab77 suites',e);}
- window.__fab77={built:true,wx,cold};}
-/* crowd cheering sounds (Fab crowd_cheering pack, extracted): ambience loop + cheer/rhythm stingers */
-const CROWD77={els:{},started:false};
-function crowdAudio(){if(CROWD77.started)return;CROWD77.started=true;
- for(const [k,f] of [['amb','models/crowd_amb.mp3'],['cheer','models/crowd_cheer.mp3'],['rhythm','models/crowd_rhythm.mp3']]){
-  const a=new Audio(f);a.preload='auto';a.loop=(k==='amb');a.volume=k==='amb'?.16:.5;CROWD77.els[k]=a;}
- const amb=CROWD77.els.amb;const go=()=>{amb.play().catch(()=>{});};
- document.addEventListener('pointerdown',go,{once:true});document.addEventListener('keydown',go,{once:true});}
-function crowdCheer(big){crowdAudio();const a=CROWD77.els[big?'cheer':'rhythm'];if(!a)return;try{a.currentTime=0;a.volume=big?.55:.32;a.play().catch(()=>{});}catch(e){}}
-function headsetMesh(team){if(PROPS.headset){const g=PROPS.headset.clone(true);g.userData.fab=1;return g;}const g=new T.Group(),k=mat('#3a3f45'),c=mat(team&&team.c1||'#2a2e35');const r=.125;/* T51r2-HEADSET procedural fallback: cups at +-.125, outside the hair (was .095 buried, test50 .145 floating) */
+function loadProps(){loadSideProps();loadJProp('tent');loadJProp('camera');loadJProp('cap');/* retained studio set only */loadJProp('scifi');loadJProp('stage');loadProp('headset',(w,o,z,b)=>{/* ear cups at the head's sides: width .30 yd ear to ear, band .17 yd above the cups */o.position.y+=z.y*.5-(z.y*.33);w.scale.set((window.HSW||.27)/z.x,(window.HSH||.225)/z.y,.175/z.z)/* T51r2-HEADSET between test50 floating (.34 wide, cups off the ears) and test51 buried (.205 wide, cups inside the hair): .27 wide puts cup faces outside the hair at the ears */;}); loadProp('clipboard',(w,o,z)=>{/* letter-size board: ~.33 yd tall */w.scale.setScalar(.34/Math.max(z.x,z.z));});} function headsetMesh(team){if(PROPS.headset){const g=PROPS.headset.clone(true);g.userData.fab=1;return g;}const g=new T.Group(),k=mat('#3a3f45'),c=mat(team&&team.c1||'#2a2e35');const r=.125;/* T51r2-HEADSET procedural fallback: cups at +-.125, outside the hair (was .095 buried, test50 .145 floating) */
  const band=new T.Mesh(new T.TorusGeometry(r,.016,6,16,Math.PI),k);band.rotation.y=Math.PI/2;band.rotation.z=0;g.add(band);band.rotation.set(0,Math.PI/2,0);
  for(const sd of [-1,1]){const cup=new T.Mesh(new T.CylinderGeometry(.042,.042,.032,12),c);cup.rotation.z=Math.PI/2;cup.position.set(sd*r,0,0);g.add(cup);}
  const boom=new T.Mesh(new T.CylinderGeometry(.007,.007,.13,5),k);boom.rotation.x=Math.PI/2.4;boom.position.set(-r+.006,-.04,.06);g.add(boom);const mic=new T.Mesh(new T.SphereGeometry(.018,8,6),k);mic.position.set(-r+.006,-.06,.11);g.add(mic);
@@ -5368,8 +5306,8 @@ function buildStudio(H,A){const sc=new T.Scene();sc.background=colBg('#05070b');
   const sf=fabMesh('scifi','#232c3d',26,26,26,{mat:k=>/frame|backwall|wall/.test(k)?new T.MeshBasicMaterial({map:vw.tex,side:T.DoubleSide}):/light|spot/.test(k)?new T.MeshBasicMaterial({color:col('#7fd4ff'),side:T.DoubleSide}):/dec/.test(k)?new T.MeshLambertMaterial({color:col('#c9a227'),side:T.DoubleSide}):panelM});if(sf){sf.position.set(0,0,-4);sc.add(sf);}/* T79 sci-fi set per-part: video-wall frame animated, light parts emissive cyan, dec gold, house/roof panel texture (was one flat colour on every part) */
   const stg=fabMesh('stage','#2a3242',22,22,22,{only:['stage'],mat:()=>new T.MeshPhongMaterial({color:col('#101623'),shininess:90,specular:col('#3a4a66'),side:T.DoubleSide})});if(stg){stg.position.set(0,-.02,3);sc.add(stg);}/* T79 stage floor only; overlapping stage house box removed from studio */
   /* T84 studio: no trophies per Joshua */}
- const c2=new T.PerspectiveCamera(36,cam.aspect,.1,200);return {sc,cam:c2,anchors,vw:sc.userData.vw,key:H.abbr+A.abbr+PPL.names.length+(JPROPS.scifi?'s':'')};}
-function studioFrame(dt,cn){const TM=G.teams(),H=TM[0],A=TM[1];if(!studio||studio.key!==H.abbr+A.abbr+PPL.names.length+(JPROPS.scifi?'s':'')){if(PPL.st!==2)loadPeople();else if(!FOLK.st&&detail>=1)loadFolk();loadProps();disposeStudio();studio=buildStudio(H,A);}/* T70 */const s=studio,t=cn.t||0,sh=cn.shot|0;for(const B of s.anchors)B.mix.update(dt);
+ const c2=new T.PerspectiveCamera(36,cam.aspect,.1,200);return {sc,cam:c2,anchors,vw:sc.userData.vw,key:H.abbr+A.abbr+(PPL.M.claudia?'c':'')+(PPL.M.eric?'e':'')+(PPL.M.nathan?'n':'')+(JPROPS.scifi?'s':'')+(JPROPS.stage?'g':'')};}
+function studioFrame(dt,cn){const TM=G.teams(),H=TM[0],A=TM[1];if(!studio||studio.key!==H.abbr+A.abbr+(PPL.M.claudia?'c':'')+(PPL.M.eric?'e':'')+(PPL.M.nathan?'n':'')+(JPROPS.scifi?'s':'')+(JPROPS.stage?'g':'')){if(PPL.st!==2)loadPeople();else if(!FOLK.st&&detail>=1)loadFolk();loadProps();disposeStudio();studio=buildStudio(H,A);}/* T70 */const s=studio,t=cn.t||0,sh=cn.shot|0;for(const B of s.anchors)B.mix.update(dt);
  if(s.vw&&t-s.vw.t>.1){s.vw.t=t;const x=s.vw.x,W=512,H=256,Hm=s.vw.H,Aw=s.vw.A;x.fillStyle='#0b0f17';x.fillRect(0,0,W,H);for(const [tm,x0] of [[Aw,0],[Hm,256]]){x.fillStyle=tm.c1;x.globalAlpha=.92;x.fillRect(x0,0,256,H-34);x.globalAlpha=1;Art.logo(x,tm,x0+128,86,62);x.fillStyle='#fff';x.font='italic 900 30px "Barlow Condensed",Impact,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(String(tm.name||'').toUpperCase().slice(0,14),x0+128,168);}const sw=((t*.14)%1.4-.2)*W;const gr=x.createLinearGradient(sw-90,0,sw+90,0);gr.addColorStop(0,'rgba(255,255,255,0)');gr.addColorStop(.5,'rgba(255,255,255,.20)');gr.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=gr;x.fillRect(0,0,W,H-34);x.fillStyle='#ffd60a';x.fillRect(0,H-34,W,34);x.fillStyle='#111';x.font='900 21px "Barlow Condensed",Impact,sans-serif';x.textAlign='left';const tick='GRIDIRON TONIGHT  •  '+String(Aw.name||'').toUpperCase()+' AT '+String(Hm.name||'').toUpperCase()+'  •  KICKOFF NEXT  •  ';const tw2=Math.max(1,x.measureText(tick).width);for(let xx=-((t*70)%tw2);xx<W;xx+=tw2)x.fillText(tick,xx,H-16);s.vw.tex.needsUpdate=true;}/* T79 animated video wall 10fps, studio only */
  for(const B of s.anchors){try{if(!B._armB){const bn=n=>B.root.getObjectByName(n);B._armB=[['upperarm_l','lowerarm_l','hand_l',-1],['upperarm_r','lowerarm_r','hand_r',1]].map(([u,f,h,sd])=>[bn(u),bn(f),bn(h),sd]).filter(a=>a[0]&&a[1]);}const sway=Math.sin(t*1.3+(B.root.position.x<0?0:2))*.04;for(const [u,f,h,sd] of B._armB){_v3.set(-sd*.42,-1,.18+sway).normalize();aim(u,f,_v3,.8);if(h){_v3.set(-sd*.08,-.18,1).normalize();aim(f,h,_v3,.8);}}
   /* T82 arms direction restored: anchors face +z (root PI) so model-left is world +x; the T79 sd sign aimed upper arms across/through the torso. Now elbows out-down, forearms forward to desk. Face/head: damp comm_talk head motion (unnatural talking) toward rest with a slow natural look sway. */
@@ -5447,17 +5385,17 @@ function buildTunnels(cfg,L,EZ,W,ez,lowTop,sides){INFL=null;INFLA=null;TUNCFG=cf
    hum_* and army = field-pass guests; police (re-posed, arms down) = security at the corners; oldman = armchair superfan with his
    beer (own animation); rumba = dance team behind the other end line (own animation). Static scans have no rig, so they
    only go where a still pose reads naturally. The rigged women use clips baked by the pose baker into fp_anim.js. */
-const FOLK={st:0,M:{},clips:{},cbs:[]},FOLK_LIST=['army','police','suit_006','suit_003','suit_004','suit_002','suit_001','hum_man1','hum_woman1','hum_man3','hum_woman3','band_1','band_2','band_3','rumba','oldman','dennis','mei','fabienne','rep_f']/* T77 rep_f business woman back for sideline/press variety */,FOLK_LOCAL={dennis:1,mei:1,fabienne:1};
-const FOLK_FIX={army:{h:1.97,y0:0,rig:'army'},rumba:{h:164.6,y0:.03},oldman:{h:9.94,y0:-.19},dennis:{yaw:0},mei:{yaw:0},fabienne:{yaw:0}};
+const FOLK={st:0,M:{},clips:{},cbs:[]},FOLK_LIST=['rep_f','army','police','suit_006','suit_003','suit_004','suit_002','suit_001','hum_man1','hum_woman1','hum_man3','hum_woman3','band_0','band_1','band_2','band_3','rumba','oldman'];
+const FOLK_FIX={rep_f:{h:1.81,y0:0,rig:'repf'},army:{h:1.97,y0:0,rig:'army'},rumba:{h:164.6,y0:.03},oldman:{h:9.94,y0:-.19}};
 let FOLKB=null,FOLK_STAGE=0,FOLK_DONE=false;
 function loadFolk(cb){if(FOLK.st===2){cb&&cb();return;}if(cb)FOLK.cbs.push(cb);if(FOLK.st)return;FOLK.st=1;const GLM=window.GLM=window.GLM||{};
  const fin=()=>{FOLK.st=2;const c=FOLK.cbs;FOLK.cbs=[];for(const f of c)try{f();}catch(e){}};
- const one=i=>{if(i>=FOLK_LIST.length)return fin();const n=FOLK_LIST[i],go=()=>{const u=GLM['fp_'+n];if(!u||!T.GLTFLoader)return one(i+1);try{new T.GLTFLoader().load(u.glb,g=>{try{const so=g.scene;let skin=false;so.traverse(q=>{if(q.isMesh){if(q.isSkinnedMesh)skin=true;const ms=Array.isArray(q.material)?q.material:[q.material];const nm=ms.map(o=>{const L=new T.MeshLambertMaterial({map:o.map||null,color:o.map?0xffffff:(o.color||col('#888888')),side:o.side});if(o.map)o.map.colorSpace=T.SRGBColorSpace;if(o.alphaTest||o.transparent){L.alphaTest=.5;}return L;});q.material=Array.isArray(q.material)?nm:nm[0];q.castShadow=false;try{if(!FOLK_LOCAL[n]&&!Array.isArray(q.material)&&(!q.geometry.groups||q.geometry.groups.length<=1))q.geometry=(window.__FDEC=window.__FDEC||{})[q.geometry.uuid]||(window.__FDEC[q.geometry.uuid]=rpDecGeo(q.geometry));}catch(e){}}});
+ const one=i=>{if(i>=FOLK_LIST.length)return fin();const n=FOLK_LIST[i],go=()=>{const u=GLM['fp_'+n];if(!u||!T.GLTFLoader)return one(i+1);try{new T.GLTFLoader().load(u.glb,g=>{try{const so=g.scene;let skin=false;so.traverse(q=>{if(q.isMesh){if(q.isSkinnedMesh)skin=true;const ms=Array.isArray(q.material)?q.material:[q.material];const nm=ms.map(o=>{const L=new T.MeshLambertMaterial({map:o.map||null,color:o.map?0xffffff:(o.color||col('#888888')),side:o.side});if(o.map)o.map.colorSpace=T.SRGBColorSpace;if(o.alphaTest||o.transparent){L.alphaTest=.5;}return L;});q.material=Array.isArray(q.material)?nm:nm[0];q.castShadow=false;try{if(!Array.isArray(q.material)&&(!q.geometry.groups||q.geometry.groups.length<=1))q.geometry=(window.__FDEC=window.__FDEC||{})[q.geometry.uuid]||(window.__FDEC[q.geometry.uuid]=rpDecGeo(q.geometry));}catch(e){}}});
    const fx=FOLK_FIX[n];let h,y0;if(fx&&fx.h){h=fx.h;y0=fx.y0;}else{so.updateMatrixWorld(true);const b=new T.Box3().setFromObject(so);h=b.max.y-b.min.y;y0=b.min.y;}
    FOLK.M[n]={so,an:g.animations||[],skin,h,y0,rig:fx&&fx.rig};}catch(e){console.log('folk',n,e);}delete GLM['fp_'+n];one(i+1);},undefined,()=>{delete GLM['fp_'+n];one(i+1);});}catch(e){one(i+1);}};
   const w=FOLK.wait[n];if(GLM['fp_'+n]||w==='err')go();else FOLK.wait[n]=go;};
  /* all the model scripts download in parallel; each is parsed in list order as soon as it (and the ones before it) arrived */
- FOLK.wait={};for(const n of FOLK_LIST){const sc=document.createElement('script');sc.src=(FOLK_LOCAL[n]?'models/':'../models/')+'fp_'+n+'.js';const done=e=>{const f=FOLK.wait[n];FOLK.wait[n]=e?'err':'ok';if(typeof f==='function')f();};sc.onload=()=>done(0);sc.onerror=()=>done(1);document.head.appendChild(sc);}
+ FOLK.wait={};for(const n of FOLK_LIST){const sc=document.createElement('script');sc.src='../models/fp_'+n+'.js';const done=e=>{const f=FOLK.wait[n];FOLK.wait[n]=e?'err':'ok';if(typeof f==='function')f();};sc.onload=()=>done(0);sc.onerror=()=>done(1);document.head.appendChild(sc);}
  const anims=()=>{try{const D=window.FPANIM;if(D)for(const r in D){FOLK.clips[r]={};for(const k in D[r])FOLK.clips[r][k]=T.AnimationClip.parse(D[r][k]);}window.FPANIM=null;}catch(e){}one(0);};
  if(window.FPANIM)anims();else{const sc=document.createElement('script');sc.src='../models/fp_anim.js';sc.onload=anims;sc.onerror=()=>one(0);document.head.appendChild(sc);}}
 /* one figure: ht in yards (the game's unit); faces +z like the Renderpeople figures */
