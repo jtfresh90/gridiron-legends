@@ -223,42 +223,42 @@ jobs:
       - name: Import Godot project and audit player, commentators, and studio geometry
         run: |
           "$GODOT_BIN" --headless --editor --path godot --import --quit
-          python godot/tools/configure_full_fidelity_imports.py --project godot \\
-            --asset assets/characters/player.glb \\
-            --asset assets/characters/sideline/nathan.glb \\
-            --asset assets/characters/sideline/manuel.glb \\
-            --asset assets/characters/sideline/sophia.glb \\
-            --asset assets/commentators/rp_claudia.glb \\
-            --asset assets/commentators/rp_eric.glb \\
-            --asset assets/commentators/rp_carla.glb \\
-            --asset assets/studio/fab_scifi.glb \\
-            --asset assets/studio/fab_stage.glb \\
-            --asset assets/animations/anims.glb \\
-            --asset assets/animations/fbx/idle.fbx \\
-            --asset assets/animations/fbx/running.fbx \\
-            --asset assets/animations/fbx/jogging.fbx \\
-            --asset assets/animations/fbx/running_backward.fbx \\
-            --asset assets/animations/fbx/strafe_left.fbx \\
-            --asset assets/animations/fbx/strafe_right.fbx \\
-            --asset assets/animations/fbx/tackle.fbx \\
-            --asset assets/animations/fbx/falling_down.fbx \\
-            --asset assets/animations/fbx/getting_up.fbx \\
-            --asset assets/animations/fbx/kick.fbx \\
-            --asset assets/animations/fbx/celebration.fbx \\
-            --asset assets/animations/fbx/football_catch.fbx \\
-            --asset assets/animations/fbx/football_stance.fbx \\
-            --asset assets/animations/fbx/football_hike.fbx \\
-            --asset assets/animations/fbx/defender.fbx \\
-            --asset assets/animations/fbx/quarterback_pass.fbx \\
-            --asset assets/animations/fbx/receiver_catch.fbx \\
-            --asset assets/animations/fbx/defender_2.fbx \\
-            --asset assets/animations/fbx/drop_kick.fbx \\
-            --asset assets/equipment/helmets/fbx/helmet_bills.fbx \\
-            --asset assets/equipment/helmets/fbx/helmet_f7_54.fbx \\
-            --asset assets/equipment/helmets/fbx/helmet_football_helmet.fbx \\
-            --asset assets/equipment/helmets/fbx/helmet_football_helmet_2.fbx \\
-            --asset assets/equipment/helmets/fbx/helmet_helmet.fbx \\
-            --asset assets/equipment/helmets/fbx/helmet_speedflex54.fbx \\
+          python godot/tools/configure_full_fidelity_imports.py --project godot \
+            --asset assets/characters/player.glb \
+            --asset assets/characters/sideline/nathan.glb \
+            --asset assets/characters/sideline/manuel.glb \
+            --asset assets/characters/sideline/sophia.glb \
+            --asset assets/commentators/rp_claudia.glb \
+            --asset assets/commentators/rp_eric.glb \
+            --asset assets/commentators/rp_carla.glb \
+            --asset assets/studio/fab_scifi.glb \
+            --asset assets/studio/fab_stage.glb \
+            --asset assets/animations/anims.glb \
+            --asset assets/animations/fbx/idle.fbx \
+            --asset assets/animations/fbx/running.fbx \
+            --asset assets/animations/fbx/jogging.fbx \
+            --asset assets/animations/fbx/running_backward.fbx \
+            --asset assets/animations/fbx/strafe_left.fbx \
+            --asset assets/animations/fbx/strafe_right.fbx \
+            --asset assets/animations/fbx/tackle.fbx \
+            --asset assets/animations/fbx/falling_down.fbx \
+            --asset assets/animations/fbx/getting_up.fbx \
+            --asset assets/animations/fbx/kick.fbx \
+            --asset assets/animations/fbx/celebration.fbx \
+            --asset assets/animations/fbx/football_catch.fbx \
+            --asset assets/animations/fbx/football_stance.fbx \
+            --asset assets/animations/fbx/football_hike.fbx \
+            --asset assets/animations/fbx/defender.fbx \
+            --asset assets/animations/fbx/quarterback_pass.fbx \
+            --asset assets/animations/fbx/receiver_catch.fbx \
+            --asset assets/animations/fbx/defender_2.fbx \
+            --asset assets/animations/fbx/drop_kick.fbx \
+            --asset assets/equipment/helmets/fbx/helmet_bills.fbx \
+            --asset assets/equipment/helmets/fbx/helmet_f7_54.fbx \
+            --asset assets/equipment/helmets/fbx/helmet_football_helmet.fbx \
+            --asset assets/equipment/helmets/fbx/helmet_football_helmet_2.fbx \
+            --asset assets/equipment/helmets/fbx/helmet_helmet.fbx \
+            --asset assets/equipment/helmets/fbx/helmet_speedflex54.fbx \
           "$GODOT_BIN" --headless --editor --path godot --import --quit
           "$GODOT_BIN" --headless --path godot --quit-after 3
           "$GODOT_BIN" --headless --path godot res://scenes/player_preview.tscn --quit-after 3
