@@ -1,6 +1,7 @@
 extends Node3D
 
 const ScreenshotCapture = preload("res://scripts/presentation/screenshot_capture.gd")
+const PreviewFraming = preload("res://scripts/presentation/preview_framing.gd")
 
 const ACTORS: Array[Dictionary] = [
 	{
@@ -53,6 +54,7 @@ var _failures: Array[String] = []
 
 
 func _ready() -> void:
+	PreviewFraming.setup_preview_environment(self)
 	var legacy := _read_json_dictionary(LEGACY_PACK_PATH)
 	var staff := _read_json_dictionary(STAFF_PACK_PATH)
 	if legacy.is_empty() or staff.is_empty():
@@ -181,6 +183,8 @@ func _ready() -> void:
 		_failures.append("Not all six Renderpeople characters passed both animation tests.")
 	if total_animation_count != ACTORS.size() * 41:
 		_failures.append("Expected 41 merged actor clips per character (246 total).")
+
+	PreviewFraming.frame_camera(self, 1.55)
 
 	if not _failures.is_empty():
 		for failure in _failures:
