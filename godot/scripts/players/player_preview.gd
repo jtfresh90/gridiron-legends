@@ -1,5 +1,7 @@
 extends Node3D
 
+const ScreenshotCapture = preload("res://scripts/presentation/screenshot_capture.gd")
+
 const PLAYER_MODEL_PATH := "res://assets/characters/player.glb"
 
 func _ready() -> void:
@@ -22,6 +24,16 @@ func _ready() -> void:
 		push_error("The imported player asset has no Skeleton3D.")
 	if int(audit.get("mesh_surface_count", 0)) == 0:
 		push_error("The imported player asset has no mesh surfaces.")
+
+	else:
+		call_deferred("_capture_review_screenshot")
+
+
+func _capture_review_screenshot() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ScreenshotCapture.save_viewport(get_viewport(), "player_model.png")
+
 
 func _audit_character(root: Node) -> Dictionary:
 	var skeleton_nodes := root.find_children("*", "Skeleton3D", true, false)
