@@ -3,6 +3,8 @@ extends Node3D
 const PLAYER_PATH := "res://assets/characters/player.glb"
 const GLB_ANIMATION_PATH := "res://assets/animations/anims.glb"
 const FBX_DIRECTORY := "res://assets/animations/fbx/"
+const PLAYER_EXTRA_CLIPS_PATH := "res://assets/animations/peopleanim2_player.json"
+const SUPPLEMENTAL_CLIPS_PATH := "res://assets/animations/mixamo82.json"
 
 # This is the exact source mapping used by the legacy game's CLIPS table.
 const FBX_CLIPS: Array[Dictionary] = [
@@ -67,6 +69,20 @@ func _ready() -> void:
 	var library := AnimationLibrary.new()
 	var glb_count := _load_glb_animation_pack(library)
 	var fbx_count := _load_fbx_clips(library)
+	var player_extra_count := _load_threejs_json_pack(
+		library,
+		PLAYER_EXTRA_CLIPS_PATH,
+		"x_",
+		false,
+		1.0
+	)
+	var supplemental_count := _load_threejs_json_pack(
+		library,
+		SUPPLEMENTAL_CLIPS_PATH,
+		"x_",
+		false,
+		1.0
+	)
 	var add_error := animation_player.add_animation_library("", library)
 	if add_error != OK:
 		_fail("Could not register the retargeted player animation library: %s" % error_string(add_error))
@@ -85,6 +101,8 @@ func _ready() -> void:
 		"target_hip_y": _target_hip_y,
 		"glb_clips": glb_count,
 		"fbx_clips": fbx_count,
+		"additional_mixamo_clips": player_extra_count,
+		"supplemental_mixamo_clips": supplemental_count,
 		"retargeted_clip_count": clip_names.size(),
 		"retargeted_track_count": track_total,
 		"clip_names": clip_names,
@@ -95,8 +113,13 @@ func _ready() -> void:
 		_fail("Expected 29 original GLB animation clips; retargeted %d." % glb_count)
 	if fbx_count != FBX_CLIPS.size():
 		_fail("Expected %d legacy FBX clips; retargeted %d." % [FBX_CLIPS.size(), fbx_count])
-	if clip_names.size() != glb_count + fbx_count:
-		_fail("The combined player library does not contain all 48 source clips.")
+	if player_extra_count != 35:
+		_fail("Expected 35 original additional player clips; retargeted %d." % player_extra_count)
+	if supplemental_count != 8:
+		_fail("Expected 8 original supplemental Mixamo clips; retargeted %d." % supplemental_count)
+	var expected_total := glb_count + fbx_count + player_extra_count + supplemental_count
+	if clip_names.size() != expected_total or expected_total != 91:
+		_fail("The combined player library does not contain all 91 original source clips.")
 
 	_validate_live_pose(animation_player, "run")
 	_validate_live_pose(animation_player, "x_carry_run")
@@ -152,6 +175,120 @@ func _load_glb_animation_pack(library: AnimationLibrary) -> int:
 	remove_child(pack_root)
 	pack_root.free()
 	return loaded
+
+
+func _load_threejs_json_pack(
+	library: AnimationLibrary,
+	path: String,
+	prefix: String,
+	legacy_fix_clip: bool,
+	hip_scale: float
+) -> int:
+	if not FileAccess.file_exists(path):
+		_fail("Original Three.js animation JSON pack is missing: " + path)
+		return 0
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not parsed is Dictionary:
+		_fail("Could not parse original Three.js animation pack: " + path)
+		return 0
+
+	var clips: Dictionary = parsed
+	var loaded := 0
+	for clip_name_variant in clips.keys():
+		var clip_name := String(clip_name_variant)
+		var clip_data: Variant = clips[clip_name_variant]
+		if not clip_data is Dictionary:
+			_fail("%s: animation '%s' is not an object." % [path, clip_name])
+			continue
+		var converted := _convert_threejs_json_clip(clip_data, legacy_fix_clip, hip_scale)
+		if converted.get_track_count() == 0:
+			_fail("%s: animation '%s' produced no player tracks." % [path, clip_name])
+			continue
+		var output_name := prefix + clip_name
+		var error_code := library.add_animation(output_name, converted)
+		if error_code != OK:
+			_fail("Could not add JSON animation '%s': %s" % [output_name, error_string(error_code)])
+			continue
+		loaded += 1
+	return loaded
+
+
+func _convert_threejs_json_clip(
+	clip_data: Dictionary,
+	legacy_fix_clip: bool,
+	hip_scale: float
+) -> Animation:
+	var animation := Animation.new()
+	animation.length = float(clip_data.get("duration", 0.0))
+	animation.loop_mode = Animation.LOOP_LINEAR
+	var tracks: Variant = clip_data.get("tracks", [])
+	if not tracks is Array:
+		return animation
+
+	for source_track_variant in tracks:
+		if not source_track_variant is Dictionary:
+			continue
+		var source_track: Dictionary = source_track_variant
+		var track_name := String(source_track.get("name", ""))
+		var separator := track_name.rfind(".")
+		if separator < 0:
+			continue
+		var source_bone := track_name.substr(0, separator)
+		var property_name := track_name.substr(separator + 1)
+		var bone_name := _canonical_bone_name(source_bone)
+		if not bone_name.begins_with("mixamorig") or not _bone_set.has(bone_name):
+			continue
+		if legacy_fix_clip and _is_finger_bone(bone_name):
+			continue
+		if property_name == "scale":
+			continue
+		if property_name == "position" and legacy_fix_clip and bone_name != "mixamorigHips":
+			continue
+
+		var source_type := String(source_track.get("type", ""))
+		var output_type: Animation.TrackType
+		if source_type == "quaternion" and property_name == "quaternion":
+			output_type = Animation.TYPE_ROTATION_3D
+		elif source_type == "vector" and property_name == "position":
+			output_type = Animation.TYPE_POSITION_3D
+		else:
+			continue
+
+		var times: Variant = source_track.get("times", [])
+		var values: Variant = source_track.get("values", [])
+		var value_width := 4 if output_type == Animation.TYPE_ROTATION_3D else 3
+		if not times is Array or not values is Array or values.size() != times.size() * value_width:
+			continue
+
+		var track_index := animation.add_track(output_type)
+		animation.track_set_path(
+			track_index,
+			NodePath(str(_skeleton_path) + ":" + bone_name)
+		)
+		animation.track_set_interpolation_type(track_index, Animation.INTERPOLATION_LINEAR)
+
+		for key_index in range(times.size()):
+			var key_time := float(times[key_index])
+			var value_offset := key_index * value_width
+			if output_type == Animation.TYPE_ROTATION_3D:
+				var rotation := Quaternion(
+					float(values[value_offset]),
+					float(values[value_offset + 1]),
+					float(values[value_offset + 2]),
+					float(values[value_offset + 3])
+				)
+				animation.track_insert_key(track_index, key_time, rotation)
+			else:
+				var position := Vector3(
+					float(values[value_offset]),
+					float(values[value_offset + 1]),
+					float(values[value_offset + 2])
+				)
+				if legacy_fix_clip:
+					position = Vector3(0.0, position.y * hip_scale, 0.0)
+				animation.track_insert_key(track_index, key_time, position)
+
+	return animation
 
 
 func _load_fbx_clips(library: AnimationLibrary) -> int:
