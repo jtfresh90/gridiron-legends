@@ -188,7 +188,7 @@ func _ready() -> void:
 	if total_animation_count != ACTORS.size() * 41:
 		_failures.append("Expected 41 merged actor clips per character (246 total).")
 
-	PreviewFraming.frame_camera(self, 1.55)
+	PreviewFraming.frame_camera(self, 1.55, -1.0)
 
 	if not _failures.is_empty():
 		for failure in _failures:
