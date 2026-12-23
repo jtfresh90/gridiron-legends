@@ -4,7 +4,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from extract_web_models import extract, is_glb
+from extract_web_models import extract, is_fbx, is_glb
+
+
+def make_fbx() -> bytes:
+    return b"Kaydara FBX Binary  \x00\x1a\x00" + struct.pack("<I", 7400) + b"\x00" * 16
 
 
 def make_glb() -> bytes:
@@ -52,6 +56,22 @@ class ExtractWebModelsTests(unittest.TestCase):
             manifest = extract([source], output)
             self.assertEqual((output / "anims.glb").read_bytes(), glb)
             self.assertEqual(len(manifest["assets"]), 1)
+
+    def test_extracts_direct_base64_fbx_assignment(self) -> None:
+        fbx = make_fbx()
+        encoded = base64.b64encode(fbx).decode("ascii")
+        self.assertTrue(is_fbx(fbx))
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source, output = root / "source", root / "output"
+            source.mkdir()
+            (source / "idle.js").write_text(
+                '(window.GLM=window.GLM||{})["idle"]="' + encoded + '";',
+                encoding="utf-8",
+            )
+            manifest = extract([source], output)
+            self.assertEqual((output / "idle.fbx").read_bytes(), fbx)
+            self.assertEqual(manifest["assets"][0]["mime"], "model/vnd.autodesk.fbx")
 
     def test_reassembles_chunked_player_glb(self) -> None:
         glb = make_glb()
