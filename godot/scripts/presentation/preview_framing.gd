@@ -102,7 +102,7 @@ static func orient_renderpeople_actor(model_root: Node3D) -> Dictionary:
 	return summary
 
 
-static func frame_camera(root: Node3D, margin: float = 1.35) -> Dictionary:
+static func frame_camera(root: Node3D, margin: float = 1.35, camera_side: float = 1.0) -> Dictionary:
 	var camera := root.find_child("Camera3D", true, false) as Camera3D
 	if camera == null:
 		push_warning("Preview framing: scene has no Camera3D.")
@@ -170,7 +170,8 @@ static func frame_camera(root: Node3D, margin: float = 1.35) -> Dictionary:
 	distance = maxf(distance, 0.25)
 
 	var target := bounds.get_center()
-	camera.position = target + Vector3(0.0, bounds.size.y * 0.06, distance + bounds.size.z * 0.15)
+	var side: float = -1.0 if camera_side < 0.0 else 1.0
+	camera.position = target + Vector3(0.0, bounds.size.y * 0.06, (distance + bounds.size.z * 0.15) * side)
 	camera.look_at(target, Vector3.UP)
 	camera.near = maxf(0.02, distance * 0.0005)
 	camera.far = maxf(1000.0, distance * 40.0)
@@ -182,6 +183,7 @@ static func frame_camera(root: Node3D, margin: float = 1.35) -> Dictionary:
 		"bounds_center": target,
 		"bounds_size": bounds.size,
 		"camera_position": camera.position,
+		"camera_side": side,
 		"camera_distance": distance,
 	}
 	print("PREVIEW CAMERA FRAME: ", JSON.stringify(summary))
