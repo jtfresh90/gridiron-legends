@@ -106,17 +106,32 @@ func _audit_equipment(player: Node3D, helmet_id: String) -> Dictionary:
 				combined_bounds = combined_bounds.expand(point)
 
 	var bounds_size := combined_bounds.size if has_bounds else Vector3.ZERO
+	var skeleton_to_player := player_inverse * skeleton.global_transform
+	var head_bone_position := skeleton_to_player * skeleton.get_bone_global_pose(head_index).origin
+	var head_top_index := skeleton.find_bone("mixamorigHeadTop_End")
+	var fit_error := 999999.0
+	if head_top_index >= 0 and has_bounds:
+		var head_top_position := skeleton_to_player * skeleton.get_bone_global_pose(head_top_index).origin
+		var head_center_position := head_bone_position.lerp(head_top_position, 0.5)
+		fit_error = combined_bounds.get_center().distance_to(head_center_position)
+
+	var embedded_headgear := player.find_child("covers", true, false)
+	var embedded_headgear_hidden := (
+		embedded_headgear is VisualInstance3D
+		and not (embedded_headgear as VisualInstance3D).visible
+	)
 	var valid_geometry := (
 		mesh_count > 0
 		and surface_count > 0
 		and material_surface_count == surface_count
 		and has_bounds
 		and bounds_size.length_squared() > 0.000001
+		and embedded_headgear_hidden
+		and fit_error < 12.0
 	)
 	if not valid_geometry:
-		_failures.append("%s: imported helmet has missing geometry/materials or zero bounds." % helmet_id)
+		_failures.append("%s: helmet geometry/materials, replacement of embedded headgear, or head fit failed (fit_error=%.3f)." % [helmet_id, fit_error])
 
-	var bone_position_player_local := player_inverse * skeleton.global_transform * skeleton.get_bone_global_pose(head_index).origin
 	return {
 		"helmet_id": helmet_id,
 		"ok": valid_geometry,
@@ -124,6 +139,8 @@ func _audit_equipment(player: Node3D, helmet_id: String) -> Dictionary:
 		"mesh_nodes": mesh_count,
 		"surfaces": surface_count,
 		"surfaces_with_materials": material_surface_count,
+		"fit_error": fit_error,
+		"embedded_headgear_hidden": embedded_headgear_hidden,
 		"bounds_size_player_local": [bounds_size.x, bounds_size.y, bounds_size.z],
 		"bounds_center_player_local": [
 			combined_bounds.get_center().x,
@@ -131,9 +148,9 @@ func _audit_equipment(player: Node3D, helmet_id: String) -> Dictionary:
 			combined_bounds.get_center().z,
 		] if has_bounds else [0.0, 0.0, 0.0],
 		"head_bone_position_player_local": [
-			bone_position_player_local.x,
-			bone_position_player_local.y,
-			bone_position_player_local.z,
+			head_bone_position.x,
+			head_bone_position.y,
+			head_bone_position.z,
 		],
 	}
 

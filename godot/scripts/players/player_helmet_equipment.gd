@@ -10,13 +10,19 @@ const ATTACHMENT_NAME := "HelmetAttachment"
 const MODEL_NODE_NAME := "HelmetModel"
 
 const HELMET_DEFINITIONS: Dictionary = {
+	# Fit values align each unmodified source FBX to the original player GLB's
+	# mixamorigHead -> mixamorigHeadTop_End span. FBX geometry stays untouched.
 	"speedflex": {
 		"label": "SpeedFlex 54",
 		"path": "res://assets/equipment/helmets/fbx/helmet_speedflex54.fbx",
+		"fit_scale": 0.68,
+		"fit_offset": [0.0, -180.565, -0.789],
 	},
 	"f7": {
 		"label": "F7 54",
 		"path": "res://assets/equipment/helmets/fbx/helmet_f7_54.fbx",
+		"fit_scale": 0.68,
+		"fit_offset": [0.0, -180.939, -0.182],
 	},
 }
 
@@ -55,6 +61,8 @@ static func attach_to_player(player: Node, helmet_id: String) -> Dictionary:
 		helmet_root.free()
 		return {"ok": false, "error": "Imported helmet root is not Node3D: %s" % helmet_path}
 
+	var embedded_helmet_hidden := _hide_embedded_headgear(player)
+
 	var attachment := skeleton.get_node_or_null(ATTACHMENT_NAME) as BoneAttachment3D
 	if attachment == null:
 		attachment = BoneAttachment3D.new()
@@ -70,14 +78,23 @@ static func attach_to_player(player: Node, helmet_id: String) -> Dictionary:
 		attachment.remove_child(old_child)
 		old_child.queue_free()
 
-	(helmet_root as Node3D).name = MODEL_NODE_NAME
-	attachment.add_child(helmet_root)
+	var helmet_node := helmet_root as Node3D
+	helmet_node.name = MODEL_NODE_NAME
+	helmet_node.scale *= float(definition["fit_scale"])
+	var fit_offset: Array = definition["fit_offset"]
+	helmet_node.position += Vector3(
+		float(fit_offset[0]),
+		float(fit_offset[1]),
+		float(fit_offset[2])
+	)
+	attachment.add_child(helmet_node)
 
 	return {
 		"ok": true,
 		"helmet_id": helmet_id,
 		"label": String(definition["label"]),
 		"head_bone": HEAD_BONE_NAME,
+		"embedded_helmet_hidden": embedded_helmet_hidden,
 		"attachment": attachment,
 		"model": helmet_root,
 		"asset_path": helmet_path,
@@ -92,3 +109,11 @@ static func _find_player_skeleton(player: Node) -> Skeleton3D:
 		return null
 	return skeleton_nodes[0] as Skeleton3D
 
+static func _hide_embedded_headgear(player: Node) -> bool:
+	# The imported player GLB has its old generic shell/mask as a separate
+	# VisualInstance3D named "covers". Hide only that node; keep the face/eyes.
+	var embedded_headgear := player.find_child("covers", true, false)
+	if not (embedded_headgear is VisualInstance3D):
+		return false
+	(embedded_headgear as VisualInstance3D).visible = false
+	return true
