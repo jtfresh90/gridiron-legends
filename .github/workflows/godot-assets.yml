@@ -183,6 +183,10 @@ jobs:
           cp godot/assets/converted/rp_claudia_glb.glb godot/assets/commentators/rp_claudia.glb
           cp godot/assets/converted/rp_eric_glb.glb godot/assets/commentators/rp_eric.glb
           cp godot/assets/converted/rp_carla_glb.glb godot/assets/commentators/rp_carla.glb
+          for actor in eric carla claudia; do
+            cp "godot/assets/converted/rp_${actor}_dif.jpg" "godot/assets/commentators/rp_${actor}_dif.jpg"
+            cp "godot/assets/converted/rp_${actor}_mask.jpg" "godot/assets/commentators/rp_${actor}_mask.jpg"
+          done
           cp godot/assets/converted/anims.glb godot/assets/animations/anims.glb
           for clip in idle running jogging running_backward strafe_left strafe_right tackle falling_down getting_up kick celebration football_catch football_stance football_hike defender quarterback_pass receiver_catch defender_2 drop_kick; do
             cp "godot/assets/converted/$clip.fbx" godot/assets/animations/fbx/
@@ -257,8 +261,8 @@ jobs:
           fi
           SIDELINE_CHARACTER_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/sideline_character_preview.tscn --quit-after 3 2>&1)"
           echo "$SIDELINE_CHARACTER_OUTPUT"
-          if ! grep -q '"actor_count":3' <<< "$SIDELINE_CHARACTER_OUTPUT" || ! grep -q '"animated_actor_count":3' <<< "$SIDELINE_CHARACTER_OUTPUT"; then
-            echo "The three original sideline character rigs and animation libraries did not validate."
+          if ! grep -q '"actor_count":6' <<< "$SIDELINE_CHARACTER_OUTPUT" || ! grep -q '"animated_actor_count":6' <<< "$SIDELINE_CHARACTER_OUTPUT"; then
+            echo "The six original sideline/broadcast character rigs and animation libraries did not validate."
             exit 1
           fi
 
