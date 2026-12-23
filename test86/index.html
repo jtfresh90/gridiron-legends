@@ -4870,7 +4870,7 @@ let SIDE_STAGE=0,SIDE_ID=7000;function buildSideline(){const cfg=sideCfg;if(!cfg
  if(PPL.st!==2){loadPeople(()=>{sideDone=false;});return _done(false);}/* T84 wait for people, don't skip suite/cheer */
  if(SIDE_STAGE===4){buildCoaches(cfg);SIDE_STAGE++;return _done(false);}
  if(SIDE_STAGE===5){buildSidePeople(cfg);SIDE_STAGE++;return _done(false);}
- if(SIDE_STAGE===6){buildSuitePeople(cfg);SIDE_STAGE++;return _done(false);}/* T84 instanced suite: one cheap stage */
+ if(SIDE_STAGE===6){if(buildSuitePeople(cfg))SIDE_STAGE++;return _done(false);}/* T84 instanced suite: one cheap stage */
  if(SIDE_STAGE===7){buildCheer(cfg,0,5);SIDE_STAGE++;return _done(false);}
  if(SIDE_STAGE===8){buildCheer(cfg,5,99);SIDE_STAGE++;return _done(false);}
  if(SIDE_STAGE===9){/* T17-CHAIN: the chain gang - two rod men and the box man in gold vests over white shirts; 7-ft padded orange rods with folding
@@ -5199,47 +5199,52 @@ function bgUpdate(B,dt){B.acc=(B.acc||0)+dt;if(B.vis<FRAME-2&&B.acc<1.5)return;c
    and PPL.st===2 (RP models loaded); otherwise the fallback stands. */
 const SUITE_CAP=48;/* T85 test55 suite/press density: 48 total (3 hi press commentators + 45 instanced suite figures, 6 draws) */
 let SUITEINST=null;
+let SUITE_BUILD=null;
+/* Build55 suite/press cast restored: individual full-geometry Renderpeople figures.
+   Spawn one per frame so the original appearance does not recreate the old mobile hitch. */
 function buildSuitePeople(cfg){
- for(const s of SUITEPEOPLE) if(s.B&&s.B.root.parent) s.B.root.parent.remove(s.B.root);
- SUITEPEOPLE=[];
- /* FIX13-SUITE: gate is detail>=1 (was >=2) so the press box / suites use RP figures on
-    lower-detail devices too; the figures are animated by suiteTick instead of frozen. */
- if(PPL.st!==2||detail<1||!PPL.names.length) return;
- const SUIT=['#1b2333','#232a35','#2a2f38','#14181f','#3a2e22','#1f2a1f','#4a3b2a'],SHIRT=['#e8e6e1','#f4f4f4','#d7dbe0','#c9cdd4','#e6ddd0','#b9c4d0','#8a9ab0'];
- const pressS=SUITESLOTS.filter(s=>!s.bench),benchS=SUITESLOTS.filter(s=>s.bench),order=pressS.slice(0,3).concat(benchS,pressS.slice(3));let pressN=0;/* T51-PRESS first three press-box figures are the commentators: spawned first so the cap cannot starve them */
- const ctr=new T.Vector3(),inv=new T.Matrix4();
- let spawned=0;
- for(const sl of order){
-  if(spawned>=SUITE_CAP) break;
-  const rnd=fanRnd(sl.sd);
-  const isPress=!sl.bench,look=rpLook({shirt:SHIRT[Math.floor(rnd()*SHIRT.length)],pants:SUIT[Math.floor(rnd()*SUIT.length)]});if(isPress||rnd()<.45)look.suit={jacket:SUIT[Math.floor(rnd()*SUIT.length)],tie:['#8b1a1a','#0b3d91','#5b2a86','#14532d'][Math.floor(rnd()*4)]};else if(rnd()<.5)look.polo='#f4f4f4';/* T51-PRESS suits in the press box, suit/polo mix in suites (was plain shirt/pants) */
+ if(!SUITE_BUILD){
+  for(const s of SUITEPEOPLE) if(s.B&&s.B.root.parent) s.B.root.parent.remove(s.B.root);
+  SUITEPEOPLE=[];
+  if(PPL.st!==2||detail<1||!PPL.names.length){window.FIX10_SUITE={slots:SUITESLOTS.length,spawned:0,cap:SUITE_CAP};return true;}
+  const pressS=SUITESLOTS.filter(s=>!s.bench),benchS=SUITESLOTS.filter(s=>s.bench);
+  const order=pressS.slice(0,3).concat(benchS,pressS.slice(3));
+  SUITE_BUILD={order:order.slice(0,SUITE_CAP),i:0,pressN:0};
+ }
+ const st=SUITE_BUILD;
+ /* One hi-res RP clone per frame: matches build55's full models without one 48-clone burst. */
+ if(st.i<st.order.length){
+  const sl=st.order[st.i++],rnd=fanRnd(sl.sd),isPress=!sl.bench;
+  const SUIT=['#1b2333','#232a35','#2a2f38','#14181f','#3a2e22','#1f2a1f','#4a3b2a'];
+  const SHIRT=['#e8e6e1','#f4f4f4','#d7dbe0','#c9cdd4','#e6ddd0','#b9c4d0','#8a9ab0'];
+  const look=rpLook({shirt:SHIRT[Math.floor(rnd()*SHIRT.length)],pants:SUIT[Math.floor(rnd()*SUIT.length)]});
+  if(isPress||rnd()<.45)look.suit={jacket:SUIT[Math.floor(rnd()*SUIT.length)],tie:['#8b1a1a','#0b3d91','#5b2a86','#14532d'][Math.floor(rnd()*4)]};
+  else if(rnd()<.5)look.polo='#f4f4f4';
   look.skin=Art.SKIN[Math.floor(rnd()*Art.SKIN.length)];
   look.hair=FAN_HAIR[Math.floor(rnd()*FAN_HAIR.length)];
-  const B=mkRP(look,68+Math.floor(rnd()*5),PPL.names[Math.floor(rnd()*PPL.names.length)]);
-  if(!B) continue;
-  sl.g.add(B.root);
-  B.root.position.set(sl.x,sl.y,sl.z);
-  sl.g.updateMatrixWorld(true);
-  inv.copy(sl.g.matrixWorld).invert();
-  ctr.set(0,0,-(dims?dims.L:100)/2).applyMatrix4(inv);
-  B.root.rotation.y=Math.atan2(ctr.x-sl.x,ctr.z-sl.z)+(rnd()-.5)*.2;
-  playAct(B,sl.bench?'bench':'side_idle',0);
-  B.mix.update(rnd()*5);
-  if(isPress&&pressN++<3)fitHeadset(B,null,false);
-  SUITEPEOPLE.push({B});
-  if(sl.fan) sl.fan.gone=true;
-  spawned++;
+  let B=null;
+  try{B=mkRP(look,68+Math.floor(rnd()*5),PPL.names[Math.floor(rnd()*PPL.names.length)],true);}catch(e){window.__suiteBuildErr=String(e&&e.message||e);}
+  if(B){
+   sl.g.add(B.root);B.root.position.set(sl.x,sl.y,sl.z);sl.g.updateMatrixWorld(true);
+   const inv=new T.Matrix4().copy(sl.g.matrixWorld).invert(),ctr=new T.Vector3(0,0,-(dims?dims.L:100)/2).applyMatrix4(inv);
+   B.root.rotation.y=Math.atan2(ctr.x-sl.x,ctr.z-sl.z)+(rnd()-.5)*.2;
+   playAct(B,sl.bench?'bench':'side_idle',0);B.mix.update(rnd()*5);
+   if(isPress&&st.pressN<3){fitHeadset(B,null,false);st.pressN++;}
+   SUITEPEOPLE.push({B});if(sl.fan)sl.fan.gone=true;
+  }
  }
- const touched=new Set();
- for(const sl of SUITESLOTS) if(sl.grp) touched.add(sl.grp);
+ if(st.i<st.order.length){window.FIX10_SUITE={slots:SUITESLOTS.length,spawned:SUITEPEOPLE.length,cap:SUITE_CAP,building:true,remaining:st.order.length-st.i};return false;}
+ const touched=new Set();for(const sl of SUITESLOTS)if(sl.grp)touched.add(sl.grp);
  for(const G of touched){
   if(G.fans.every(f=>f.gone)){
-   for(const k in G.meshes){const m=G.meshes[k]; if(m.parent) m.parent.remove(m);}
-   if(G.seats&&G.seats.parent) G.seats.parent.remove(G.seats);
-   const ix=FAN_GROUPS.indexOf(G); if(ix>=0) FAN_GROUPS.splice(ix,1);
-  } else fanLayout(G);
+   for(const k in G.meshes){const m=G.meshes[k];if(m.parent)m.parent.remove(m);}
+   if(G.seats&&G.seats.parent)G.seats.parent.remove(G.seats);
+   const ix=FAN_GROUPS.indexOf(G);if(ix>=0)FAN_GROUPS.splice(ix,1);
+  }else fanLayout(G);
  }
- window.FIX10_SUITE={slots:SUITESLOTS.length,spawned:SUITEPEOPLE.length,cap:SUITE_CAP};
+ window.FIX10_SUITE={slots:SUITESLOTS.length,spawned:SUITEPEOPLE.length,cap:SUITE_CAP,inst:0,pressRP:SUITEPEOPLE.length};
+ SUITE_BUILD=null;
+ return true;
 }
 let TEAMS_SC=null;function buildCoaches(cfg){TEAMS_SC=[cfg.home,cfg.away];for(const p of SIDEPEOPLE)if(p.B.root.parent&&p.press)p.B.root.parent.remove(p.B.root);for(const c of COACHES){if(c.B&&c.B.root.parent)c.B.root.parent.remove(c.B.root);if(c.hs&&c.hs.parent)c.hs.parent.remove(c.hs);if(c.cb&&c.cb.parent)c.cb.parent.remove(c.cb);}COACHES=[];
  if(PPL.st!==2||detail<1)return;const ru=cfg.rules,W=ru.W,L=ru.L,n=detail>1?4:2;let id=7600;
