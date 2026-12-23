@@ -1,0 +1,86 @@
+name: Godot asset extraction and import validation
+
+on:
+  push:
+    branches: [godot-port]
+    paths:
+      - 'godot/tools/**'
+      - 'godot/source_assets/**'
+      - 'ios-app/www/models/**'
+      - '.github/workflows/godot-assets.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: godot-asset-import
+  cancel-in-progress: true
+
+jobs:
+  extract-and-validate:
+    name: Extract original GLB assets without quality reduction
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the Godot port and original shared model source
+        uses: actions/checkout@v4
+        with:
+          ref: godot-port
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run extractor unit tests
+        env:
+          PYTHONPATH: godot/tools
+        run: python -m unittest discover -s godot/tools/tests -v
+
+      - name: Extract original models and textures
+        run: |
+          python godot/tools/extract_web_models.py \
+            --source ios-app/www/models \
+            --source godot/source_assets/testgpt_models \
+            --output godot/assets/converted
+
+      - name: Validate hero character and studio assets
+        run: |
+          python - <<'PY'
+          import json
+          import struct
+          from pathlib import Path
+
+          root = Path("godot/assets/converted")
+          manifest = json.loads((root / "asset_import_manifest.json").read_text())
+          expected = [
+              "player.glb",
+              "rp_claudia_glb.glb",
+              "rp_eric_glb.glb",
+              "rp_carla_glb.glb",
+          ]
+          missing = [name for name in expected if not (root / name).is_file()]
+          if missing:
+              raise SystemExit(f"Required Godot GLBs were not extracted: {missing}")
+
+          for name in expected:
+              data = (root / name).read_bytes()
+              if len(data) < 12:
+                  raise SystemExit(f"{name}: truncated GLB")
+              magic, version, declared = struct.unpack_from("<4sII", data, 0)
+              if magic != b"glTF" or version != 2 or declared != len(data):
+                  raise SystemExit(f"{name}: invalid GLB header/declared length")
+              print(f"{name}: {len(data):,} bytes, valid glTF 2.0 binary")
+
+          print(f"Manifest: {len(manifest['assets'])} extracted assets")
+          print(f"Warnings: {len(manifest['warnings'])}")
+          PY
+
+      - name: Upload native Godot import pack
+        uses: actions/upload-artifact@v4
+        with:
+          name: gridiron-legends-godot-original-assets
+          path: godot/assets/converted/
+          if-no-files-found: error
+          retention-days: 30
