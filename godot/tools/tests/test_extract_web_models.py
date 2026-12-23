@@ -10,8 +10,11 @@ from extract_web_models import extract, is_glb
 def make_glb() -> bytes:
     json_chunk = b'{}  '
     total_length = 12 + 8 + len(json_chunk)
-    return (struct.pack("<4sII", b"glTF", 2, total_length)
-            + struct.pack("<II", len(json_chunk), 0x4E4F534A) + json_chunk)
+    return (
+        struct.pack("<4sII", b"glTF", 2, total_length)
+        + struct.pack("<II", len(json_chunk), 0x4E4F534A)
+        + json_chunk
+    )
 
 
 class ExtractWebModelsTests(unittest.TestCase):
@@ -28,7 +31,9 @@ class ExtractWebModelsTests(unittest.TestCase):
             source.mkdir()
             (source / "rp_host.js").write_text(
                 '(window.GLM=window.GLM||{})["rp_host"]={"glb":"data:model/gltf-binary;base64,'
-                + encoded + '"};', encoding="utf-8")
+                + encoded + '"};',
+                encoding="utf-8",
+            )
             manifest = extract([source], output)
             self.assertEqual(len(manifest["assets"]), 1)
             self.assertEqual((output / "rp_host_glb.glb").read_bytes(), glb)
@@ -37,13 +42,13 @@ class ExtractWebModelsTests(unittest.TestCase):
         glb = make_glb()
         encoded = base64.b64encode(glb).decode("ascii")
         split = len(encoded) // 2
-        template = '(window.GLM=window.GLM||{})["player"]=((window.GLM||{})["player"]||"")+"{}";'
+        template = '(window.GLM=window.GLM||{})["player"]=((window.GLM||{})["player"]||"")+"%s";'
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             source, output = root / "source", root / "output"
             source.mkdir()
-            (source / "player_p1.js").write_text(template.format(encoded[:split]), encoding="utf-8")
-            (source / "player_p2.js").write_text(template.format(encoded[split:]), encoding="utf-8")
+            (source / "player_p1.js").write_text(template % encoded[:split], encoding="utf-8")
+            (source / "player_p2.js").write_text(template % encoded[split:], encoding="utf-8")
             manifest = extract([source], output)
             self.assertEqual((output / "player.glb").read_bytes(), glb)
             self.assertEqual(len(manifest["assets"]), 1)
