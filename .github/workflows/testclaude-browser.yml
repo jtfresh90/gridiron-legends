@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/testgpt-browser.yml'
+      - '.github/workflows/testclaude-browser.yml'
       - '.github/scripts/testgpt-browser.cjs'
   workflow_dispatch:
 
