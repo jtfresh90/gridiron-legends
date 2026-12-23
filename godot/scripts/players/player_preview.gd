@@ -1,10 +1,12 @@
 extends Node3D
 
 const ScreenshotCapture = preload("res://scripts/presentation/screenshot_capture.gd")
+const PreviewFraming = preload("res://scripts/presentation/preview_framing.gd")
 
 const PLAYER_MODEL_PATH := "res://assets/characters/player.glb"
 
 func _ready() -> void:
+	PreviewFraming.setup_preview_environment(self)
 	if not ResourceLoader.exists(PLAYER_MODEL_PATH):
 		push_warning("Player GLB is not staged yet. Run the Godot asset extraction workflow.")
 		return
@@ -17,6 +19,7 @@ func _ready() -> void:
 	var player_root := packed_scene.instantiate()
 	player_root.name = "OriginalFullQualityFootballPlayer"
 	add_child(player_root)
+	PreviewFraming.frame_camera(self, 1.5)
 
 	var audit := _audit_character(player_root)
 	print("PLAYER ASSET AUDIT: ", JSON.stringify(audit))
