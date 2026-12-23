@@ -38,6 +38,21 @@ class ExtractWebModelsTests(unittest.TestCase):
             self.assertEqual(len(manifest["assets"]), 1)
             self.assertEqual((output / "rp_host_glb.glb").read_bytes(), glb)
 
+    def test_extracts_direct_base64_glb_assignment(self) -> None:
+        glb = make_glb()
+        encoded = base64.b64encode(glb).decode("ascii")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source, output = root / "source", root / "output"
+            source.mkdir()
+            (source / "anims.js").write_text(
+                '(window.GLM=window.GLM||{})["anims"]="' + encoded + '";',
+                encoding="utf-8",
+            )
+            manifest = extract([source], output)
+            self.assertEqual((output / "anims.glb").read_bytes(), glb)
+            self.assertEqual(len(manifest["assets"]), 1)
+
     def test_reassembles_chunked_player_glb(self) -> None:
         glb = make_glb()
         encoded = base64.b64encode(glb).decode("ascii")
