@@ -1,4 +1,5 @@
 name: testgpt headless performance and gameplay test
+# Dedicated regression run for Muse test88 copied to gh-pages/testgpt.
 
 on:
   push:
