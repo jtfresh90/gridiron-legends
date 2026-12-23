@@ -180,6 +180,7 @@ jobs:
           cp godot/assets/converted/staffanim_sideliners.json godot/assets/animations/
           rm -f godot/assets/animations/fbx/*.fbx godot/assets/animations/fbx/*.fbx.import
           cp godot/assets/converted/player.glb godot/assets/characters/player.glb
+          cp ios-app/www/models/tex/body_d.jpg godot/assets/characters/player_body_d.jpg
           cp godot/assets/converted/rp_claudia_glb.glb godot/assets/commentators/rp_claudia.glb
           cp godot/assets/converted/rp_eric_glb.glb godot/assets/commentators/rp_eric.glb
           cp godot/assets/converted/rp_carla_glb.glb godot/assets/commentators/rp_carla.glb
@@ -261,7 +262,12 @@ jobs:
             --asset assets/equipment/helmets/fbx/helmet_speedflex54.fbx
           "$GODOT_BIN" --headless --editor --path godot --import --quit
           "$GODOT_BIN" --headless --path godot --quit-after 3
-          "$GODOT_BIN" --headless --path godot res://scenes/player_preview.tscn --quit-after 3
+          PLAYER_PREVIEW_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/player_preview.tscn --quit-after 3 2>&1)"
+          echo "$PLAYER_PREVIEW_OUTPUT"
+          if ! grep -q '"loaded":true' <<< "$PLAYER_PREVIEW_OUTPUT" || ! grep -Eq '"textured_surfaces":[1-9]' <<< "$PLAYER_PREVIEW_OUTPUT"; then
+            echo "The original separate player body texture was not applied to any skin material surface."
+            exit 1
+          fi
           "$GODOT_BIN" --headless --path godot res://scenes/commentator_preview.tscn --quit-after 3
           "$GODOT_BIN" --headless --path godot res://scenes/studio_geometry_preview.tscn --quit-after 3
           HELMET_AUDIT_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/helmet_asset_audit.tscn --quit-after 3 2>&1)"
