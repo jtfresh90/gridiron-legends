@@ -271,7 +271,27 @@ func _capture_review_screenshot() -> void:
 	if directory.is_empty():
 		directory = ProjectSettings.globalize_path("res://screenshots")
 	DirAccess.make_dir_recursive_absolute(directory)
+
+	# Keep the field-wide capture for scale and roster-count review.
 	var image := get_viewport().get_texture().get_image()
 	if image != null and not image.is_empty():
-		image.save_png(directory.path_join("match_field_vertical_slice.png"))
-		print("MATCH FIELD SCREENSHOT SAVED: ", directory.path_join("match_field_vertical_slice.png"))
+		var overview_path := directory.path_join("match_field_vertical_slice.png")
+		image.save_png(overview_path)
+		print("MATCH FIELD OVERVIEW SCREENSHOT SAVED: ", overview_path)
+
+	# Add a second camera pass so the original player rigs and both helmet
+	# families can be visually inspected without removing anyone from the 22.
+	var camera := get_node_or_null("MatchCamera") as Camera3D
+	if camera == null:
+		push_error("Match camera missing during close-up visual capture.")
+		return
+	camera.position = Vector3(0.0, 19.0, 24.0)
+	camera.look_at(Vector3(0.0, 0.5, 0.0), Vector3.UP)
+	camera.fov = 48.0
+	await get_tree().process_frame
+	await get_tree().process_frame
+	image = get_viewport().get_texture().get_image()
+	if image != null and not image.is_empty():
+		var formation_path := directory.path_join("match_formation_closeup.png")
+		image.save_png(formation_path)
+		print("MATCH FORMATION CLOSE-UP SCREENSHOT SAVED: ", formation_path)
