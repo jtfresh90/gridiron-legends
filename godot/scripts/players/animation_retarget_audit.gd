@@ -76,10 +76,11 @@ func _report_pair(label: String, source: Skeleton3D) -> void:
 		return
 	var source_bones := {}
 	for bone_index in range(source.get_bone_count()):
-		source_bones[String(source.get_bone_name(bone_index))] = bone_index
+		var canonical_name := _canonical_bone_name(String(source.get_bone_name(bone_index)))
+		source_bones[canonical_name] = bone_index
 
-	var target_names := _bone_names(_target_skeleton)
-	var source_names := _bone_names(source)
+	var target_names := _canonical_bone_names(_target_skeleton)
+	var source_names := _canonical_bone_names(source)
 	var missing_target: Array[String] = []
 	var extra_source: Array[String] = []
 	var parent_mismatches := 0
@@ -89,14 +90,14 @@ func _report_pair(label: String, source: Skeleton3D) -> void:
 	var matched := 0
 
 	for bone_index in range(_target_skeleton.get_bone_count()):
-		var bone_name := String(_target_skeleton.get_bone_name(bone_index))
+		var bone_name := _canonical_bone_name(String(_target_skeleton.get_bone_name(bone_index)))
 		if not source_bones.has(bone_name):
 			missing_target.append(bone_name)
 			continue
 		matched += 1
 		var source_index: int = int(source_bones[bone_name])
-		var target_parent := _parent_bone_name(_target_skeleton, bone_index)
-		var source_parent := _parent_bone_name(source, source_index)
+		var target_parent := _canonical_bone_name(_parent_bone_name(_target_skeleton, bone_index))
+		var source_parent := _canonical_bone_name(_parent_bone_name(source, source_index))
 		if target_parent != source_parent:
 			parent_mismatches += 1
 
@@ -137,6 +138,19 @@ func _bone_names(skeleton: Skeleton3D) -> Array[String]:
 	for bone_index in range(skeleton.get_bone_count()):
 		names.append(String(skeleton.get_bone_name(bone_index)))
 	return names
+
+
+func _canonical_bone_names(skeleton: Skeleton3D) -> Array[String]:
+	var names: Array[String] = []
+	for bone_index in range(skeleton.get_bone_count()):
+		names.append(_canonical_bone_name(String(skeleton.get_bone_name(bone_index))))
+	return names
+
+
+func _canonical_bone_name(bone_name: String) -> String:
+	if bone_name.begins_with("mixamorig_"):
+		return "mixamorig" + bone_name.trim_prefix("mixamorig_")
+	return bone_name
 
 
 func _parent_bone_name(skeleton: Skeleton3D, bone_index: int) -> String:
