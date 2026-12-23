@@ -105,7 +105,7 @@ func _report_pair(label: String, source: Skeleton3D) -> void:
 		max_origin_delta = max(max_origin_delta, target_rest.origin.distance_to(source_rest.origin))
 		var target_rotation := target_rest.basis.get_rotation_quaternion()
 		var source_rotation := source_rest.basis.get_rotation_quaternion()
-		var cosine := clamp(abs(target_rotation.dot(source_rotation)), 0.0, 1.0)
+		var cosine: float = clampf(abs(target_rotation.dot(source_rotation)), 0.0, 1.0)
 		max_rotation_delta_degrees = max(
 			max_rotation_delta_degrees,
 			rad_to_deg(2.0 * acos(cosine))
