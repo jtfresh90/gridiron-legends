@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   extract-and-validate:
-    name: Extract original GLB assets without quality reduction
+    name: Extract original assets without quality reduction
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -35,7 +35,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Run extractor unit tests
+      - name: Run extractor and geometry converter unit tests
         env:
           PYTHONPATH: godot/tools
         run: python -m unittest discover -s godot/tools/tests -v
@@ -47,36 +47,71 @@ jobs:
             --source godot/source_assets/testgpt_models \
             --output godot/assets/converted
 
-      - name: Validate hero character and studio assets
+      - name: Convert original Fab studio geometry without mesh reduction
+        run: |
+          python godot/tools/convert_fab_geometry.py \
+            --source godot/source_assets/testgpt_models/fab_scifi.js \
+            --source godot/source_assets/testgpt_models/fab_stage.js \
+            --output-dir godot/assets/converted
+
+      - name: Validate hero rigs and original studio geometry
         run: |
           python - <<'PY'
           import json
           import struct
           from pathlib import Path
+
           root = Path("godot/assets/converted")
           manifest = json.loads((root / "asset_import_manifest.json").read_text())
-          expected = ["player.glb", "rp_claudia_glb.glb", "rp_eric_glb.glb", "rp_carla_glb.glb"]
-          missing = [name for name in expected if not (root / name).is_file()]
-          if missing:
-              raise SystemExit(f"Required GLBs were not extracted: {missing}")
-          for name in expected:
-              data = (root / name).read_bytes()
-              if len(data) < 12:
+          expected = {
+              "player.glb": (None, None),
+              "rp_claudia_glb.glb": (None, None),
+              "rp_eric_glb.glb": (None, None),
+              "rp_carla_glb.glb": (None, None),
+              "fab_scifi.glb": (8, 1110),
+              "fab_stage.glb": (9, 3146),
+          }
+          for name, (expected_parts, expected_triangles) in expected.items():
+              path = root / name
+              if not path.is_file():
+                  raise SystemExit(f"Required GLB was not produced: {name}")
+              data = path.read_bytes()
+              if len(data) < 20:
                   raise SystemExit(f"{name}: truncated GLB")
               magic, version, declared = struct.unpack_from("<4sII", data, 0)
               if magic != b"glTF" or version != 2 or declared != len(data):
                   raise SystemExit(f"{name}: invalid GLB header/length")
-              print(f"{name}: {len(data):,} bytes, valid glTF 2.0 binary")
-          print(f"Manifest assets: {len(manifest['assets'])}; warnings: {len(manifest['warnings'])}")
+              if expected_parts is not None:
+                  json_length, json_type = struct.unpack_from("<II", data, 12)
+                  if json_type != 0x4E4F534A:
+                      raise SystemExit(f"{name}: missing GLB JSON chunk")
+                  gltf = json.loads(data[20:20 + json_length].decode("utf-8").rstrip())
+                  parts = len(gltf.get("meshes", []))
+                  triangles = sum(
+                      gltf["accessors"][primitive["indices"]]["count"] // 3
+                      for mesh in gltf.get("meshes", [])
+                      for primitive in mesh.get("primitives", [])
+                  )
+                  if parts != expected_parts or triangles != expected_triangles:
+                      raise SystemExit(
+                          f"{name}: expected {expected_parts} parts/{expected_triangles} triangles, "
+                          f"got {parts}/{triangles}"
+                      )
+                  print(f"{name}: {parts} named parts, {triangles:,} triangles, {len(data):,} bytes")
+              else:
+                  print(f"{name}: {len(data):,} bytes, valid glTF 2.0 binary")
+          print(f"Original extracted assets: {len(manifest['assets'])}; extractor warnings: {len(manifest['warnings'])}")
           PY
 
-      - name: Stage original full-quality player and commentator scenes
+      - name: Stage original full-quality player, commentators, and studio geometry
         run: |
-          mkdir -p godot/assets/characters godot/assets/commentators
+          mkdir -p godot/assets/characters godot/assets/commentators godot/assets/studio
           cp godot/assets/converted/player.glb godot/assets/characters/player.glb
           cp godot/assets/converted/rp_claudia_glb.glb godot/assets/commentators/rp_claudia.glb
           cp godot/assets/converted/rp_eric_glb.glb godot/assets/commentators/rp_eric.glb
           cp godot/assets/converted/rp_carla_glb.glb godot/assets/commentators/rp_carla.glb
+          cp godot/assets/converted/fab_scifi.glb godot/assets/studio/fab_scifi.glb
+          cp godot/assets/converted/fab_stage.glb godot/assets/studio/fab_stage.glb
 
       - name: Install Godot 4.8 stable
         run: |
@@ -94,26 +129,27 @@ jobs:
           chmod +x "$GODOT_BIN"
           echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
 
-      - name: Import Godot project and audit original player and commentator rigs
+      - name: Import Godot project and audit player, commentators, and studio geometry
         run: |
           "$GODOT_BIN" --headless --editor --path godot --import --quit
           "$GODOT_BIN" --headless --path godot --quit-after 3
           "$GODOT_BIN" --headless --path godot res://scenes/player_preview.tscn --quit-after 3
           "$GODOT_BIN" --headless --path godot res://scenes/commentator_preview.tscn --quit-after 3
+          "$GODOT_BIN" --headless --path godot res://scenes/studio_geometry_preview.tscn --quit-after 3
 
       - name: Commit imported GLBs to the Godot port branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add godot/assets/characters/player.glb godot/assets/commentators/*.glb
+          git add godot/assets/characters/player.glb godot/assets/commentators/*.glb godot/assets/studio/*.glb
           if ! git diff --cached --quiet; then
-            git commit -m "Import original player and commentator GLB assets"
+            git commit -m "Import original player, commentator, and studio assets"
             git push origin HEAD:godot-port
           else
-            echo "The original hero GLB assets are already current."
+            echo "The original GLB assets are already current."
           fi
 
-      - name: Upload complete extracted model and texture pack
+      - name: Upload complete extracted model, texture, and studio pack
         uses: actions/upload-artifact@v4
         with:
           name: gridiron-legends-godot-original-assets
