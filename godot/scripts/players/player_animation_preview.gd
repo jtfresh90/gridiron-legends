@@ -1,5 +1,7 @@
 extends Node3D
 
+const ScreenshotCapture = preload("res://scripts/presentation/screenshot_capture.gd")
+
 const PLAYER_PATH := "res://assets/characters/player.glb"
 const GLB_ANIMATION_PATH := "res://assets/animations/anims.glb"
 const FBX_DIRECTORY := "res://assets/animations/fbx/"
@@ -135,11 +137,21 @@ func _ready() -> void:
 	_validate_live_pose(animation_player, "run")
 	_validate_live_pose(animation_player, "x_carry_run")
 	_validate_live_pose(animation_player, "staff_coach_pace")
+	_validate_live_pose(animation_player, "run")
 
 	if not _failures.is_empty():
 		for failure in _failures:
 			push_error(failure)
 		get_tree().quit(1)
+
+	else:
+		call_deferred("_capture_review_screenshot")
+
+
+func _capture_review_screenshot() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ScreenshotCapture.save_viewport(get_viewport(), "player_animation.png")
 
 
 func _load_glb_animation_pack(library: AnimationLibrary) -> int:
