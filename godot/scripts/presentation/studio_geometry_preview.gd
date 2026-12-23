@@ -53,7 +53,11 @@ func _ready() -> void:
 		if int(audit["surfaces_with_materials"]) != int(audit["surface_count"]):
 			failures.append("%s: one or more imported surfaces has no material" % asset["name"])
 
-	PreviewFraming.frame_camera(self, 1.55)
+	var camera_frame := PreviewFraming.frame_camera(self, 1.08)
+	var preview_camera := find_child("Camera3D", true, false) as Camera3D
+	if preview_camera != null:
+		preview_camera.position += Vector3(0.7, 0.7, 0.0)
+		preview_camera.look_at(camera_frame.get("bounds_center", Vector3.ZERO), Vector3.UP)
 
 	if not failures.is_empty():
 		for failure in failures:
