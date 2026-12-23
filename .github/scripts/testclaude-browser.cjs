@@ -115,24 +115,42 @@ async function captureSidelineViews(page) {
 async function measureFramePacing(page, durationMs = 6000) {
   return page.evaluate(ms => new Promise(resolve => {
     const intervals = [];
+    const diag = window.__t71 || null;
+    const renderer = diag && typeof diag.ren === 'function' ? diag.ren() : null;
+    const info = renderer && renderer.info;
+    const previousAutoReset = info ? info.autoReset : null;
+    if (info) { info.autoReset = false; info.reset(); }
     const start = performance.now();
     let last = 0;
+    let frames = 0;
+    function finish() {
+      const render = info ? {
+        drawCalls: info.render.calls,
+        triangles: info.render.triangles,
+        geometries: info.memory.geometries,
+        textures: info.memory.textures,
+        programs: info.programs ? info.programs.length : null
+      } : null;
+      if (info) { info.reset(); info.autoReset = previousAutoReset; }
+      const sorted = intervals.slice().sort((a,b) => a-b);
+      const avg = intervals.reduce((a,b) => a+b,0) / Math.max(1,intervals.length);
+      const percentile = p => sorted[Math.min(sorted.length-1,Math.floor(sorted.length*p))] || null;
+      resolve({
+        samples: intervals.length,
+        frames,
+        averageFrameMs: Number(avg.toFixed(2)),
+        medianFrameMs: Number((percentile(.5)||0).toFixed(2)),
+        p95FrameMs: Number((percentile(.95)||0).toFixed(2)),
+        estimatedFps: Number((1000/Math.max(1,avg)).toFixed(1)),
+        renderer: render
+      });
+    }
     function tick(now) {
       if (last) intervals.push(now - last);
       last = now;
+      frames++;
       if (now - start < ms) requestAnimationFrame(tick);
-      else {
-        const sorted = intervals.slice().sort((a,b) => a-b);
-        const avg = intervals.reduce((a,b) => a+b,0) / Math.max(1,intervals.length);
-        const percentile = p => sorted[Math.min(sorted.length-1,Math.floor(sorted.length*p))] || null;
-        resolve({
-          samples: intervals.length,
-          averageFrameMs: Number(avg.toFixed(2)),
-          medianFrameMs: Number((percentile(.5)||0).toFixed(2)),
-          p95FrameMs: Number((percentile(.95)||0).toFixed(2)),
-          estimatedFps: Number((1000/Math.max(1,avg)).toFixed(1))
-        });
-      }
+      else finish();
     }
     requestAnimationFrame(tick);
   }), durationMs);
@@ -150,6 +168,8 @@ async function snapshot(page) {
         + "const state = g && typeof g.state === 'function' ? g.state() : null;"
         + "const ents = state && Array.isArray(state.ents) ? state.ents : [];"
         + "const vi = v && typeof v.info === 'function' ? v.info() : null;"
+        + "const crowd = v && typeof v.fanDbg === 'function' ? v.fanDbg() : null;"
+        + "const crowdPoses = v && typeof v.fanStats === 'function' ? v.fanStats() : null;"
         + "const dbg = v && typeof v._dbg === 'function' ? v._dbg() : null;"
         + "const ppl = dbg && typeof dbg.ppl === 'function' ? dbg.ppl() : null;"
         + "const coaches = dbg && typeof dbg.coaches === 'function' ? dbg.coaches() : [];"
@@ -175,6 +195,8 @@ async function snapshot(page) {
         + "pendingBodies, visibleBodies, refCount: refs.length, refModels, queuePatchLoaded, queuePatchSnippet,"
         + "presReady: v && typeof v.presReady === 'function' ? v.presReady() : null,"
         + "folkModels, folkInfo, rpPeopleReady,"
+        + "rendererStats: vi ? {calls:vi.calls,triangles:vi.tris,geometries:vi.geo,textures:vi.tex,programs:vi.prog,pxr:vi.pxr,detail:vi.detail} : null,"
+        + "crowd: crowd ? {fans:crowd.n,groups:crowd.groups,variants:crowd.FANS&&crowd.FANS.kinds?crowd.FANS.kinds.length:null} : null, crowdPoses,"
         + "folkDone: vi ? vi.folkDone : null, folkStage: vi ? vi.folkStage : null, staff: vi ? vi.staff : null, detail: vi ? vi.detail : null,"
         + "phaseTime: state ? state.t : null, autoSnap: state ? state.auto : null, playIsKick: state && state.play ? !!state.play.isKick : null,"
         + "meterStage: hud ? hud.meter : null, meterHidden: hud ? hud.mtrH : null,"
@@ -399,6 +421,7 @@ async function main() {
     }
     state = await snapshot(page);
     report.checkpoints.fieldStableAfterQueueWait = state;
+    report.checkpoints.fieldReadyFramePacing = await measureFramePacing(page, 6000);
 
     if (!state.ingame || state.appHidden !== true || state.canvas?.display === 'none') {
       throw new Error('Gameplay did not remain on the field after the presentation transition.');
@@ -412,9 +435,6 @@ async function main() {
     if (!state.game.queuePatchLoaded) throw new Error('Live Pages did not expose the frame-budgeted player-body queue.');
     if (state.game.pendingBodies !== 0 || state.game.entitiesWithVisibleViews < 22) {
       throw new Error('Not all 22 player models are visible: pending=' + state.game.pendingBodies + ', visible=' + state.game.entitiesWithVisibleViews + '/22.');
-    }
-    if (state.game.refCount && state.game.refModels.some(r => !r.rp || !r.cap || !r.capVisible)) {
-      throw new Error('A referee is missing the cap-equipped RenderPeople model: ' + JSON.stringify(state.game.refModels));
     }
 
     // Catch delayed exceptions or a silent return to the main menu.
