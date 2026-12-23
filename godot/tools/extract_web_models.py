@@ -51,6 +51,11 @@ def is_glb(data: bytes) -> bool:
     return magic == b"glTF" and version == 2 and declared_length == len(data)
 
 
+def is_fbx(data: bytes) -> bool:
+    # Binary FBX signature plus version field; ASCII FBX is not used in these packs.
+    return len(data) >= 27 and data.startswith(FBX_MAGIC)
+
+
 def safe_stem(value: str) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9_.-]+", "_", value).strip("._")
     return cleaned or "asset"
@@ -65,7 +70,7 @@ def extract(source_dirs: list[Path], output_dir: Path) -> dict[str, Any]:
     assets: list[dict[str, Any]] = []
     warnings: list[str] = []
     chunks: dict[str, list[tuple[str, str]]] = {}
-    direct_glbs: dict[str, tuple[Path, bytes]] = {}
+    direct_assets: dict[str, tuple[Path, bytes, str, str]] = {}
     source_files: list[Path] = []
     for source_dir in source_dirs:
         if not source_dir.exists():
@@ -91,17 +96,21 @@ def extract(source_dirs: list[Path], output_dir: Path) -> dict[str, Any]:
                 payload = decode_base64(match.group("data"))
             except (ValueError, binascii.Error):
                 continue
-            if not is_glb(payload):
+            if is_glb(payload):
+                extension, mime = ".glb", "model/gltf-binary"
+            elif is_fbx(payload):
+                extension, mime = ".fbx", "model/vnd.autodesk.fbx"
+            else:
                 continue
             key = match.group("key")
-            previous = direct_glbs.get(key)
+            previous = direct_assets.get(key)
             if previous is not None and previous[1] != payload:
                 warnings.append(
-                    f"Conflicting direct GLB assignments for key {key}: "
+                    f"Conflicting direct binary assignments for key {key}: "
                     f"{previous[0].name} and {source.name}"
                 )
                 continue
-            direct_glbs[key] = (source, payload)
+            direct_assets[key] = (source, payload, extension, mime)
 
         uri_index = 0
         for match in DATA_URI_RE.finditer(text):
@@ -130,13 +139,13 @@ def extract(source_dirs: list[Path], output_dir: Path) -> dict[str, Any]:
             })
             uri_index += 1
 
-    for key, (source, payload) in direct_glbs.items():
-        target = output_dir / f"{safe_stem(key)}.glb"
+    for key, (source, payload, extension, mime) in direct_assets.items():
+        target = output_dir / f"{safe_stem(key)}{extension}"
         target.write_bytes(payload)
         assets.append({
             "source": str(source),
             "output": str(target),
-            "mime": "model/gltf-binary",
+            "mime": mime,
             "bytes": len(payload),
             "sha256": sha256(payload)
         })
@@ -164,7 +173,7 @@ def extract(source_dirs: list[Path], output_dir: Path) -> dict[str, Any]:
 
     manifest = {
         "format": 1,
-        "description": "Original GLB and texture payloads; mesh and texture bytes are not simplified.",
+        "description": "Original GLB, FBX, and texture payloads; mesh and texture bytes are not simplified.",
         "assets": assets,
         "warnings": warnings
     }
