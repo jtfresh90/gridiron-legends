@@ -1,4 +1,4 @@
-const { chromium } = require('playwright');
+const { chromium, devices } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -10,6 +10,7 @@ const report = {
   url: URL,
   startedAt: new Date().toISOString(),
   browser: 'Chromium headless / Playwright',
+  profile: process.env.TEST_PROFILE || 'desktop',
   consoleErrors: [],
   pageErrors: [],
   failedRequests: [],
@@ -202,11 +203,12 @@ async function main() {
         '--autoplay-policy=no-user-gesture-required'
       ]
     });
-    const context = await browser.newContext({
-      viewport: { width: 1440, height: 900 },
-      deviceScaleFactor: 1,
-      ignoreHTTPSErrors: false
-    });
+    const mobileMode = process.env.TEST_PROFILE === 'mobile';
+    const mobileDevice = devices['Pixel 7'] || devices['iPhone 13'];
+    if (mobileMode && !mobileDevice) throw new Error('Playwright mobile device descriptor is unavailable.');
+    const context = await browser.newContext(mobileMode
+      ? { ...mobileDevice, ignoreHTTPSErrors: false }
+      : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, ignoreHTTPSErrors: false });
     page = await context.newPage();
     page.setDefaultTimeout(30000);
     page.on('console', msg => {
@@ -273,23 +275,49 @@ async function main() {
     report.checkpoints.after12Seconds = state;
     console.log('[test86] pregame checkpoint: ' + JSON.stringify({ ingame: state.ingame, presentationVisible: state.presentationVisible, skipVisible: state.skipVisible, mocapStatus: state.game?.mocapStatus }));
 
-    // Use the presentation's own Skip control to exercise its real preload-to-field handoff.
-    if (!state.skipVisible) throw new Error('The pregame presentation did not expose its Skip control.');
-    console.log('[test86] pregame visible; pressing Skip.');
-    await page.evaluate(() => {
-      const button = document.querySelector('#pskip');
-      if (!button) throw new Error('Presentation Skip button is missing.');
-      button.click();
-    });
-    report.presentationSkipped = true;
-    await page.waitForFunction(() => {
-      const pres = document.querySelector('#pres');
-      const cv = document.querySelector('#cv');
-      const hud = typeof window.__hud === 'function' ? window.__hud() : null;
-      return document.body.classList.contains('ingame') && !!pres && pres.hidden && !!cv &&
-        getComputedStyle(cv).display !== 'none' && !!hud && !hud.PR;
-    }, undefined, { timeout: 90000, polling: 1000 });
-    console.log('[test86] presentation ended; field canvas remains visible.');
+    if (mobileMode) {
+      // Mobile regression: let both 14-second team walkouts play; the old smoke test skipped them.
+      const waitForWalkoutCaption = async (kind, timeout) => {
+        await page.waitForFunction((wanted) => {
+          const cap = document.querySelector('.pcap span')?.textContent || '';
+          return wanted === 'away' ? /^Here come the /i.test(cap) : /^And now the home team!/i.test(cap);
+        }, kind, { timeout, polling: 500 });
+        report.walkouts = report.walkouts || {};
+        report.walkouts[kind] = true;
+        report.checkpoints[kind + 'Walkout'] = await snapshot(page);
+        await safeScreenshot(page, 'mobile-' + kind + '-walkout.png');
+        console.log('[test86] mobile ' + kind + ' team walkout reached.');
+      };
+      await waitForWalkoutCaption('away', 180000);
+      await waitForWalkoutCaption('home', 60000);
+      await page.waitForFunction(() => {
+        const pres = document.querySelector('#pres');
+        const cv = document.querySelector('#cv');
+        const hud = typeof window.__hud === 'function' ? window.__hud() : null;
+        return document.body.classList.contains('ingame') && !!pres && pres.hidden && !!cv &&
+          getComputedStyle(cv).display !== 'none' && !!hud && !hud.PR;
+      }, undefined, { timeout: 180000, polling: 1000 });
+      report.presentationSkipped = false;
+      console.log('[test86] both mobile walkouts completed naturally; field canvas remains visible.');
+    } else {
+      // Desktop smoke test retains the Skip handoff check.
+      if (!state.skipVisible) throw new Error('The pregame presentation did not expose its Skip control.');
+      console.log('[test86] pregame visible; pressing Skip.');
+      await page.evaluate(() => {
+        const button = document.querySelector('#pskip');
+        if (!button) throw new Error('Presentation Skip button is missing.');
+        button.click();
+      });
+      report.presentationSkipped = true;
+      await page.waitForFunction(() => {
+        const pres = document.querySelector('#pres');
+        const cv = document.querySelector('#cv');
+        const hud = typeof window.__hud === 'function' ? window.__hud() : null;
+        return document.body.classList.contains('ingame') && !!pres && pres.hidden && !!cv &&
+          getComputedStyle(cv).display !== 'none' && !!hud && !hud.PR;
+      }, undefined, { timeout: 90000, polling: 1000 });
+      console.log('[test86] presentation ended; field canvas remains visible.');
+    }
     // Inspect sideline assets before kickoff populates the field with the full active player lineup.
     if (process.env.CAPTURE_SIDELINES === '1') {
       console.log('[test86] capturing both sideline model groups.');
