@@ -82,11 +82,14 @@ func _ready() -> void:
 		var actor_root := packed_scene.instantiate()
 		actor_root.name = "OriginalSideline_" + actor_name
 		actor_root.position = Vector3(
-			float((actor_index % 3) - 1) * 1.8,
+			(float(actor_index) - (float(ACTORS.size()) - 1.0) * 0.5) * 100.0,
 			0.0,
-			-float(actor_index / 3) * 2.2
+			0.0
 		)
 		add_child(actor_root)
+		var orientation_audit := PreviewFraming.orient_renderpeople_actor(actor_root)
+		if orientation_audit.is_empty():
+			_failures.append("%s: legacy Renderpeople upright orientation could not be derived." % actor_name)
 
 		var skeleton_nodes := actor_root.find_children("*", "Skeleton3D", true, false)
 		if skeleton_nodes.is_empty():
@@ -165,6 +168,7 @@ func _ready() -> void:
 			"track_count": track_count,
 			"matched_track_count": mapped_track_count,
 			"texture_audit": texture_audit,
+			"orientation_audit": orientation_audit,
 			"legacy_clip_test": animated,
 			"staff_clip_test": staff_animated,
 		})
