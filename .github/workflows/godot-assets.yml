@@ -21,7 +21,7 @@ jobs:
   extract-and-validate:
     name: Extract original GLB assets without quality reduction
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - name: Check out the Godot port and original shared model source
         uses: actions/checkout@v4
@@ -51,30 +51,21 @@ jobs:
           import json
           import struct
           from pathlib import Path
-
           root = Path("godot/assets/converted")
           manifest = json.loads((root / "asset_import_manifest.json").read_text())
-          expected = [
-              "player.glb",
-              "rp_claudia_glb.glb",
-              "rp_eric_glb.glb",
-              "rp_carla_glb.glb",
-          ]
+          expected = ["player.glb", "rp_claudia_glb.glb", "rp_eric_glb.glb", "rp_carla_glb.glb"]
           missing = [name for name in expected if not (root / name).is_file()]
           if missing:
-              raise SystemExit(f"Required Godot GLBs were not extracted: {missing}")
-
+              raise SystemExit(f"Required GLBs were not extracted: {missing}")
           for name in expected:
               data = (root / name).read_bytes()
               if len(data) < 12:
                   raise SystemExit(f"{name}: truncated GLB")
               magic, version, declared = struct.unpack_from("<4sII", data, 0)
               if magic != b"glTF" or version != 2 or declared != len(data):
-                  raise SystemExit(f"{name}: invalid GLB header/declared length")
+                  raise SystemExit(f"{name}: invalid GLB header/length")
               print(f"{name}: {len(data):,} bytes, valid glTF 2.0 binary")
-
-          print(f"Manifest: {len(manifest['assets'])} extracted assets")
-          print(f"Warnings: {len(manifest['warnings'])}")
+          print(f"Manifest assets: {len(manifest['assets'])}; warnings: {len(manifest['warnings'])}")
           PY
 
       - name: Stage original full-quality player and commentator scenes
@@ -84,6 +75,21 @@ jobs:
           cp godot/assets/converted/rp_claudia_glb.glb godot/assets/commentators/rp_claudia.glb
           cp godot/assets/converted/rp_eric_glb.glb godot/assets/commentators/rp_eric.glb
           cp godot/assets/converted/rp_carla_glb.glb godot/assets/commentators/rp_carla.glb
+
+      - name: Install Godot 4.8 stable
+        run: |
+          curl --fail --location --silent --show-error \
+            "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip" \
+            --output "$RUNNER_TEMP/godot.zip"
+          mkdir -p "$RUNNER_TEMP/godot"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          chmod +x "$RUNNER_TEMP/godot/Godot_v4.8-stable_linux.x86_64"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+
+      - name: Import Godot project and audit the original player rig
+        run: |
+          "$RUNNER_TEMP/godot/Godot_v4.8-stable_linux.x86_64" --headless --editor --path godot --import --quit
+          "$RUNNER_TEMP/godot/Godot_v4.8-stable_linux.x86_64" --headless --path godot res://scenes/player_preview.tscn --quit-after 3
 
       - name: Commit imported GLBs to the Godot port branch
         run: |
