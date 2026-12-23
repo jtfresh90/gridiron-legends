@@ -172,7 +172,16 @@ jobs:
           "$GODOT_BIN" --headless --path godot res://scenes/studio_geometry_preview.tscn --quit-after 3
           "$GODOT_BIN" --headless --path godot res://scenes/animation_pack_preview.tscn --quit-after 3
           "$GODOT_BIN" --headless --path godot res://scenes/fbx_animation_audit.tscn --quit-after 3
-          "$GODOT_BIN" --headless --path godot res://scenes/animation_retarget_audit.tscn --quit-after 3
+          RETARGET_AUDIT_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/animation_retarget_audit.tscn --quit-after 3 2>&1)"
+          echo "$RETARGET_AUDIT_OUTPUT"
+          if ! grep -q "SKELETON RETARGET COMPATIBILITY anims.glb:" <<< "$RETARGET_AUDIT_OUTPUT"; then
+            echo "The player/animation skeleton compatibility audit did not complete."
+            exit 1
+          fi
+          if ! grep -q "SKELETON RETARGET COMPATIBILITY idle.fbx:" <<< "$RETARGET_AUDIT_OUTPUT"; then
+            echo "The original idle FBX rig was not checked against the player skeleton."
+            exit 1
+          fi
 
       - name: Commit imported GLBs to the Godot port branch
         run: |
