@@ -7,6 +7,8 @@ on:
       - 'godot/tools/**'
       - 'godot/source_assets/**'
       - 'ios-app/www/models/**'
+      - 'godot/scripts/**'
+      - 'godot/scenes/**'
       - '.github/workflows/godot-assets.yml'
   workflow_dispatch:
 
@@ -92,10 +94,12 @@ jobs:
           chmod +x "$GODOT_BIN"
           echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
 
-      - name: Import Godot project and audit the original player rig
+      - name: Import Godot project and audit original player and commentator rigs
         run: |
-          $GODOT_BIN --headless --editor --path godot --import --quit
-          $GODOT_BIN --headless --path godot res://scenes/player_preview.tscn --quit-after 3
+          "$GODOT_BIN" --headless --editor --path godot --import --quit
+          "$GODOT_BIN" --headless --path godot --quit-after 3
+          "$GODOT_BIN" --headless --path godot res://scenes/player_preview.tscn --quit-after 3
+          "$GODOT_BIN" --headless --path godot res://scenes/commentator_preview.tscn --quit-after 3
 
       - name: Commit imported GLBs to the Godot port branch
         run: |
