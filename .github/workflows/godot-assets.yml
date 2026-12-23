@@ -47,6 +47,13 @@ jobs:
             --source godot/source_assets/testgpt_models \
             --output godot/assets/converted
 
+      - name: Extract original player and sideline animation JSON packs
+        run: |
+          python godot/tools/extract_animation_packs.py \
+            --peopleanim ios-app/www/models/peopleanim2.js \
+            --mixamo82 ios-app/www/models/mixamo82.js \
+            --output-dir godot/assets/converted
+
       - name: Convert original Fab studio geometry without mesh reduction
         run: |
           python godot/tools/convert_fab_geometry.py \
@@ -128,12 +135,28 @@ jobs:
                   raise SystemExit(f"{clip}.fbx: invalid binary FBX signature")
               print(f"{clip}.fbx: {len(clip_data):,} bytes, valid binary FBX")
           print(f"Original FBX animation clips: {len(fbx_clips)}")
+          animation_manifest = json.loads((root / "animation_pack_manifest.json").read_text())
+          if animation_manifest["player_clip_count"] != 35:
+              raise SystemExit("Expected all 35 original extra player clips.")
+          if animation_manifest["sideline_actor_count"] != 3 or animation_manifest["sideline_clip_count"] != 69:
+              raise SystemExit("Expected 3 sideline actors with 23 original clips each.")
+          if animation_manifest["supplemental_clip_count"] != 8:
+              raise SystemExit("Expected all 8 supplemental Mixamo action clips.")
+          print(
+              "Original JSON animations: "
+              f"{animation_manifest['player_clip_count']} extra player clips, "
+              f"{animation_manifest['sideline_clip_count']} sideline clips, "
+              f"{animation_manifest['supplemental_clip_count']} supplemental clips"
+          )
           print(f"Original extracted assets: {len(manifest['assets'])}; extractor warnings: {len(manifest['warnings'])}")
           PY
 
       - name: Stage original full-quality player, commentators, and studio geometry
         run: |
           mkdir -p godot/assets/characters godot/assets/commentators godot/assets/animations/fbx godot/assets/equipment/helmets/fbx godot/assets/studio
+          cp godot/assets/converted/peopleanim2_player.json godot/assets/animations/
+          cp godot/assets/converted/peopleanim2_sideliners.json godot/assets/animations/
+          cp godot/assets/converted/mixamo82.json godot/assets/animations/
           rm -f godot/assets/animations/fbx/*.fbx godot/assets/animations/fbx/*.fbx.import
           cp godot/assets/converted/player.glb godot/assets/characters/player.glb
           cp godot/assets/converted/rp_claudia_glb.glb godot/assets/commentators/rp_claudia.glb
