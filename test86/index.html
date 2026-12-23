@@ -4357,7 +4357,7 @@ let FANS=null;const FAN_GROUPS=[];let fanMood={stand:.5,leave:0,t:0},fanU={uTime
    (First tried h0/15 / h0/9: crowd 1.31M -> 4.95M tris, scene 1.79M -> 7.34M — too steep
    for a phone GPU to take on faith; h0/12 / h0/7 keeps most of the visible gain at ~60%
    of that cost. Measured headlessly — see fix10/work.) */
-window.FNC=12;window.FFC=7;/* T86 mobile rollback: restore build55 baked crowd density *//* T74 crowd baked-geometry fallback cells (test61); impostor cards unaffected, insurance if atlas bake fails */
+window.FNC=12;window.FFC=7;/* T86 mobile rollback: restore build55 baked crowd density. T86-CROWD-BUILD55-ROLLBACK-COMPLETE *//* T74 crowd baked-geometry fallback cells (test61); impostor cards unaffected, insurance if atlas bake fails */
 function bakeFans(){if(window.__WEBGPU&&ren&&!ren.initialized)return null;/* T74 atlas guard: ren.render no-ops before WebGPU init, so baking then leaves a blank atlas cached in FANS forever (crowd absent); callers fall back until init, next fanGroup/fanRemesh retries */if(FANS||!CH.obj||!CH.clips||!CH.clips.idle||!T.SkeletonUtils)return FANS;try{
  if(!_q1){_q1=new T.Quaternion();_q2=new T.Quaternion();_q3=new T.Quaternion();_v1=new T.Vector3();_v2=new T.Vector3();_v3=new T.Vector3();}
  /* generic: pose a skinned body with a clip at a time, read back the skinned vertices with a part id per vertex */
