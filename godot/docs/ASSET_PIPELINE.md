@@ -14,11 +14,26 @@ Run the extractor from the godot/ folder:
     python3 -m unittest discover -s tools/tests -v
 
 The extractor validates the GLB header and declared byte length before writing.
-It does not simplify geometry, downsample textures, or alter animation data.
+It does not simplify meshes, downsample textures, or alter animation data.
 It writes a manifest with output hashes and warnings for payloads that are
 not complete GLBs.
 
-Open project.godot in Godot 4.8 to import the resulting GLB files. The next
-validation stage must inspect the player skeleton, skin weights, materials,
-and animation library before retargeting or gameplay integration. The original
-source files remain preserved.
+## First import validation
+
+The 2026-12-23 Godot 4.8 stable CI run extracted 54 assets with zero warnings.
+Godot imported the original full-quality player model and the three commentator
+models. The player audit found one Skeleton3D with 41 bones, six mesh nodes,
+11 mesh surfaces, and material assignments on all 11 surfaces. Each commentator
+audit found one Skeleton3D with 88 bones, one mesh node, and one material-backed
+surface. The main menu also passed a headless startup smoke test.
+
+The complete extracted model/texture archive is available from the
+[asset-import workflow run](https://github.com/jtfresh90/gridiron-legends/actions/runs/51377744274).
+
+The Fab sci-fi studio and stage files are custom geometry payloads, not GLBs.
+They remain preserved in source_assets/testgpt_models and still need a dedicated
+converter. They are not being discarded or substituted with a rough model.
+
+Open project.godot in Godot 4.8 to import the resulting GLB files. Skin-weight
+deformation, bind pose, animation retargeting, and visual comparison remain
+required before the player rig is ready for gameplay.
