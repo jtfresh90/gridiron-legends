@@ -10,6 +10,7 @@ var _score_label: Label
 var _down_label: Label
 var _clock_label: Label
 var _action_buttons: Array[Button] = []
+var _player_instance_count: int = 0
 
 
 func _ready() -> void:
@@ -22,7 +23,7 @@ func _ready() -> void:
 		"field_length_yards": 100,
 		"field_width_yards": 53.33,
 		"end_zone_depth_yards": 10,
-		"player_instances": 22 if ResourceLoader.exists(PLAYER_SCENE_PATH) else 0,
+		"player_instances": _player_instance_count,
 		"player_slots_per_side": 11,
 		"rule_preset": "pro",
 	}))
@@ -115,9 +116,12 @@ func _build_full_lineups() -> void:
 			if index >= 11:
 				actor.rotation.y = PI
 			add_child(actor)
+			_player_instance_count += 1
 			index += 1
 	if index != 22:
 		push_error("Full match lineup must contain 22 original player model instances; got %d." % index)
+	if _player_instance_count != 22:
+		push_error("Full match field failed to instantiate all 22 player models.")
 
 
 func _build_hud() -> void:
@@ -214,7 +218,8 @@ func _refresh_hud() -> void:
 		"HOME" if int(_match["possession"]) == 0 else "AWAY",
 		roundi(float(_match["line_of_scrimmage"]) if int(_match["possession"]) == 0 else 100.0 - float(_match["line_of_scrimmage"])),
 	]
-	_clock_label.text = "15:00  |  PRO RULES  |  FULL 22-PLAYER LINEUP"
+	var remaining := maxi(0, int(ceil(float(_match.get("clock_seconds", 900.0)))))
+	_clock_label.text = "%02d:%02d  |  PRO RULES  |  FULL 22-PLAYER LINEUP" % [remaining / 60, remaining % 60]
 	_status_label.text = String(_match.get("last_message", "Match ready"))
 	for button in _action_buttons:
 		button.disabled = bool(_match.get("match_over", false))
