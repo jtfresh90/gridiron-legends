@@ -313,17 +313,72 @@ jobs:
             exit 1
           fi
 
+      - name: Render visual review screenshots under Xvfb
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1-mesa-dri
+          export GL_SCREENSHOT_DIR="$GITHUB_WORKSPACE/godot/screenshots"
+          mkdir -p "$GL_SCREENSHOT_DIR"
+          for scene in player_preview player_animation_preview commentator_preview sideline_character_preview studio_geometry_preview; do
+            echo "Rendering screenshot for $scene"
+            xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 \
+              "$GODOT_BIN" --path godot \
+              --display-driver x11 \
+              --rendering-method gl_compatibility \
+              --rendering-driver opengl3 \
+              --audio-driver Dummy \
+              --resolution 1600x900 \
+              "res://scenes/$scene.tscn" \
+              --quit-after 120
+          done
+          python - <<'PY'
+          import struct
+          from pathlib import Path
+
+          root = Path("godot/screenshots")
+          expected = [
+              "player_model.png",
+              "player_animation.png",
+              "commentators.png",
+              "sideline_cast.png",
+              "studio_geometry.png",
+          ]
+          for name in expected:
+              path = root / name
+              if not path.is_file():
+                  raise SystemExit(f"Missing rendered screenshot: {name}")
+              data = path.read_bytes()
+              if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n":
+                  raise SystemExit(f"{name}: not a valid PNG image")
+              width, height = struct.unpack_from(">II", data, 16)
+              if width < 800 or height < 450:
+                  raise SystemExit(f"{name}: screenshot is unexpectedly small ({width}x{height})")
+              if len(data) < 10_000:
+                  raise SystemExit(f"{name}: screenshot file is too small to contain a useful rendered frame")
+              print(f"{name}: {width}x{height}, {len(data):,} bytes")
+          PY
+
       - name: Commit imported GLBs to the Godot port branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A godot/assets/characters/ godot/assets/commentators/ godot/assets/animations/ godot/assets/equipment/ godot/assets/studio/
+          git add -A godot/assets/characters/ godot/assets/commentators/ godot/assets/animations/ godot/assets/equipment/ godot/assets/studio/ godot/screenshots/
           if ! git diff --cached --quiet; then
             git commit -m "Import original player, commentator, and animation assets"
             git push origin HEAD:godot-port
           else
             echo "The original GLB assets are already current."
           fi
+
+      - name: Upload rendered visual review screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: gridiron-legends-godot-visual-progress
+          path: godot/screenshots/
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload complete extracted model, texture, and studio pack
         uses: actions/upload-artifact@v4
