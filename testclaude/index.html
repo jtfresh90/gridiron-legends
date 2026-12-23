@@ -4363,7 +4363,7 @@ function draw(sc,cm){window.__ren=ren;window.__scene=sc;if(location.search.inclu
  const prev=ren.getRenderTarget(),enc=ren.outputColorSpace;ren.setRenderTarget(PP.rt);ren.clear();ren.render(sc,cm);
  const pass=(m,to)=>{PP.q.material=m;ren.setRenderTarget(to);ren.render(PP.qs,PP.qc);};
  PP.bright.uniforms.tD.value=PP.rt.texture;PP.bright.uniforms.uThr.value=PP.hf?LOOK.thr+.12:LOOK.thr;pass(PP.bright,PP.bA);
- const bw=PP.bA.width,bh=PP.bA.height,it=(detail>1&&!(window.matchMedia&&matchMedia('(pointer:coarse)').matches))?2:1;/* T74 bloom 1 iteration on coarse devices (test61) */for(let i=0;i<it;i++){const r=1+i*1.6;PP.blur.uniforms.tD.value=PP.bA.texture;PP.blur.uniforms.uDir.value.set(r/bw,0);pass(PP.blur,PP.bB);PP.blur.uniforms.tD.value=PP.bB.texture;PP.blur.uniforms.uDir.value.set(0,r/bh);pass(PP.blur,PP.bA);}
+ const bw=PP.bA.width,bh=PP.bA.height,it=(detail>1&&!(window.matchMedia&&matchMedia('(pointer:coarse)').matches))?(window.__GL_BLOOM_ITERS===1?1:2):1;/* T74 coarse devices use 1; T84 adaptive: desktop retains 2 unless sustained slow frames at DPR floor */for(let i=0;i<it;i++){const r=1+i*1.6;PP.blur.uniforms.tD.value=PP.bA.texture;PP.blur.uniforms.uDir.value.set(r/bw,0);pass(PP.blur,PP.bB);PP.blur.uniforms.tD.value=PP.bB.texture;PP.blur.uniforms.uDir.value.set(0,r/bh);pass(PP.blur,PP.bA);}
  const U=PP.fin.uniforms;U.tD.value=PP.rt.texture;U.tB.value=PP.bA.texture;U.uExp.value=LOOK.exp;U.uBl.value=LOOK.bloom;U.uSat.value=LOOK.sat;U.uCon.value=LOOK.con;U.uWarm.value=LOOK.warm;U.uVig.value=LOOK.vig;U.uSplit.value=LOOK.split==null?.8:LOOK.split;U.uT.value=(U.uT.value+.37)%10;
  pass(PP.fin,prev);}catch(e){ppOn=false;try{ren.setRenderTarget(null);}catch(_){}ren.render(sc,cm);}}
 /* T16-UNTWIST: the jersey on the player rig buckles at the waist/ribs when the torso twists (Muse proved this in test11).
@@ -6965,7 +6965,7 @@ function meterTap(){if(!meter)return false;if(meter.stage===0){meter.p=meter.m;m
 mtr.addEventListener('pointerdown',e=>{e.preventDefault();meterTap();});
 window.__hud=()=>({meter:meter?meter.stage:null,mtrH:mtr.hidden,sheetH:sheet.hidden,PR:PR?{i:PR.i,n:PR.steps.length,t:PR.t,cine:(PR.steps[PR.i]||{}).cine||''}:null,RV:!!RV});window.__t58={G,V,E,playReplay:typeof playReplay==='function'?playReplay:null,present:typeof present==='function'?present:null};
 window.__glInfo=()=>{try{return V.info?V.info():null;}catch(e){return null;}};
-setInterval(()=>{try{const S=running&&G.state();localStorage.setItem('gl_heartbeat',JSON.stringify({t:new Date().toISOString(),ingame:!!running,phase:S&&S.phase,q:S&&S.q,clock:S&&Math.round(S.clock),score:S&&S.score,info:running?window.__glInfo():null}));}catch(e){}},5000);/* T58B-CRASH heartbeat */
+setInterval(()=>{try{const S=running&&G.state();localStorage.setItem('gl_heartbeat',JSON.stringify({t:new Date().toISOString(),ingame:!!running,phase:S&&S.phase,q:S&&S.q,clock:S&&Math.round(S.clock),score:S&&S.score,info:running&&location.search.includes('diag=1')?window.__glInfo():null}));}catch(e){}},5000);/* T58B-CRASH heartbeat; T84-PERF: opt-in scene census (?diag=1) */
 if(window.__glPrevCrash)setTimeout(()=>{try{toast('Last session ended mid-game ('+(window.__glPrevCrash.phase||'?')+'). Crash log saved on device.');}catch(e){}},2500);/* T58 test hook (headless verification of sim/replay/PAT); drop in 59 if unwanted */function act(){A.init();if(PR||RV)return;if(meterTap())return;G.input.action=true;}
 $('#bact').addEventListener('pointerdown',e=>{e.preventDefault();act();});function swBtn(){const u=G.ui();if(u.aud){audOpen=true;const m=G.audMenu();HUDI.plays(G.state().poss===G.user()?'off':'def',m,-1,p=>{G.audible(p);audOpen=false;},null,'AUDIBLE');}else G.input.sw=true;}
 $('#bsw').addEventListener('pointerdown',e=>{e.preventDefault();swBtn();});function dswBtn(){G.input.dsw=true;} /* FIX33-DSW: pre-snap defensive switch */{const _dw=$('#bdsw');if(_dw)_dw.addEventListener('pointerdown',e=>{e.preventDefault();dswBtn();});}
@@ -7122,9 +7122,9 @@ let _frameErr=0,_frameErrMsg='';function frame(ts){if(!running)return;try{frameB
     (1.5 -> 1.25 -> 1) and back up when there is headroom, with cooldowns so it cannot oscillate. */
  if(raw>0&&raw<.5){_ema=_ema*.95+raw*1000*.05;if(_pxrCool>0)_pxrCool--;
   else if(_ema>26&&++_slowN>90){_slowN=0;_pxrCool=300;const cur=window.PXR||1.25,nx=cur>1?1:1;
-   if(nx<cur){window.PXR=nx;try{V.resize();}catch(e){}}}
+   if(nx<cur){window.PXR=nx;try{V.resize();}catch(e){}}else if(window.__GL_BLOOM_ITERS!==1){window.__GL_BLOOM_ITERS=1;}}
   else if(_ema<13&&++_fastN>600){_fastN=0;_pxrCool=600;const cur=window.PXR||1.25,nx=Math.min(window.__PXRMAX||1.25,cur<1?1:1.25);/* test62 adaptive DPR never above 1.25 */
-   if(nx>cur){window.PXR=nx;try{V.resize();}catch(e){}}}
+   if(nx>cur){window.PXR=nx;try{V.resize();}catch(e){}}else if(window.__GL_BLOOM_ITERS===1){window.__GL_BLOOM_ITERS=2;}}
   else{_slowN=Math.max(0,_slowN-1);_fastN=Math.max(0,_fastN-1);}}
  if(RV&&!paused){const d=RV.play?dt*RV.sp:0;RV.t=Math.max(0,Math.min(RV.dur,RV.t+d));if(RV.t<=0||RV.t>=RV.dur){if(RV.play&&((RV.sp<0&&RV.t<=0)||(RV.sp>0&&RV.t>=RV.dur))){RV.play=false;drawRV();}}V.sync(Math.abs(d)||0.0001,{rs:G.replayState(RV.rec,RV.t),rv:RV,adt:d,cut:RV.cut});RV.cut=false;if(Math.random()<.1){const sc=rvEl.querySelector('[data-rv=scrub]');if(sc&&document.activeElement!==sc)sc.value=Math.round(RV.t/RV.dur*1000);}}
  else if(PR&&!paused){const s=PR.steps[PR.i];if(!s){endPres();}else{PR.t+=dt;if(s.toss&&TS){const ct=tossFrame(dt);if(PR&&PR.steps[PR.i]===s)V.sync(dt,{cine:{k:'toss',t:PR.t,cut:PR.cut,coin:ct}});}else V.sync(dt,s.rec?{rs:G.replayState(s.rec,Math.max(0,PR.t-.5)*.65),rt:Math.max(0,PR.t-.5)*.65,side:s.rec.side,cut:PR.cut}:{cine:{k:s.cine,t:PR.t,cut:PR.cut,shot:s.shot,warm:s.warm,walk:s.walk,hud:s.hud}});if(PR){PR.cut=false;if(PR.steps[PR.i]===s&&PR.t>s.dur&&!(Voice.busy&&PR.t<s.dur+9))nextStep();/* T17: a broadcast step waits for its line to finish instead of talking over it */}}}
