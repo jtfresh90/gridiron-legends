@@ -5512,16 +5512,108 @@ function buildTunnels(cfg,L,EZ,W,ez,lowTop,sides){INFL=null;INFLA=null;TUNCFG=cf
 const FOLK={st:0,M:{},clips:{},cbs:[]},FOLK_LIST=['army','police','suit_006','suit_003','suit_004','suit_002','suit_001','hum_man1','hum_woman1','hum_man3','hum_woman3','band_1','band_2','band_3','rumba','oldman','dennis','mei','fabienne','rep_f']/* T77 rep_f business woman back for sideline/press variety */,FOLK_LOCAL={dennis:1,mei:1,fabienne:1};
 const FOLK_FIX={army:{h:1.97,y0:0,rig:'army'},rumba:{h:164.6,y0:.03},oldman:{h:9.94,y0:-.19},dennis:{yaw:0},mei:{yaw:0},fabienne:{yaw:0}};
 let FOLKB=null;
-function loadFolk(cb){if(FOLK.st===2){cb&&cb();return;}if(cb)FOLK.cbs.push(cb);if(FOLK.st)return;FOLK.st=1;const GLM=window.GLM=window.GLM||{};
+function loadFolk(cb){
+ if(FOLK.st===2){cb&&cb();return;}
+ if(cb)FOLK.cbs.push(cb);
+ if(FOLK.st)return;
+ FOLK.st=1;
+ const GLM=window.GLM=window.GLM||{};
  const fin=()=>{FOLK.st=2;const c=FOLK.cbs;FOLK.cbs=[];for(const f of c)try{f();}catch(e){}};
- const one=i=>{if(i>=FOLK_LIST.length)return fin();const n=FOLK_LIST[i],go=()=>{const u=GLM['fp_'+n];if(!u||!T.GLTFLoader)return one(i+1);try{new T.GLTFLoader().load(u.glb,g=>{try{const so=g.scene;let skin=false;so.traverse(q=>{if(q.isMesh){if(q.isSkinnedMesh)skin=true;const ms=Array.isArray(q.material)?q.material:[q.material];const nm=ms.map(o=>{const L=new T.MeshLambertMaterial({map:o.map||null,color:o.map?0xffffff:(o.color||col('#888888')),side:o.side});if(o.map)o.map.colorSpace=T.SRGBColorSpace;if(o.alphaTest||o.transparent){L.alphaTest=.5;}return L;});q.material=Array.isArray(q.material)?nm:nm[0];q.castShadow=false;try{if(!FOLK_LOCAL[n]&&!Array.isArray(q.material)&&(!q.geometry.groups||q.geometry.groups.length<=1))q.geometry=(window.__FDEC=window.__FDEC||{})[q.geometry.uuid]||(window.__FDEC[q.geometry.uuid]=rpDecGeo(q.geometry));}catch(e){}}});
-   const fx=FOLK_FIX[n];let h,y0;if(fx&&fx.h){h=fx.h;y0=fx.y0;}else{so.updateMatrixWorld(true);const b=new T.Box3().setFromObject(so);h=b.max.y-b.min.y;y0=b.min.y;}
-   FOLK.M[n]={so,an:g.animations||[],skin,h,y0,rig:fx&&fx.rig};}catch(e){console.log('folk',n,e);}delete GLM['fp_'+n];one(i+1);},undefined,()=>{delete GLM['fp_'+n];one(i+1);});}catch(e){one(i+1);}};
-  const w=FOLK.wait[n];if(GLM['fp_'+n]||w==='err')go();else FOLK.wait[n]=go;};
- /* all the model scripts download in parallel; each is parsed in list order as soon as it (and the ones before it) arrived */
- FOLK.wait={};for(const n of FOLK_LIST){const sc=document.createElement('script');sc.src=(FOLK_LOCAL[n]?'models/':'../models/')+'fp_'+n+'.js';const done=e=>{const f=FOLK.wait[n];FOLK.wait[n]=e?'err':'ok';if(typeof f==='function')f();};sc.onload=()=>done(0);sc.onerror=()=>done(1);document.head.appendChild(sc);}
- const anims=()=>{try{const D=window.FPANIM;if(D)for(const r in D){FOLK.clips[r]={};for(const k in D[r])FOLK.clips[r][k]=T.AnimationClip.parse(D[r][k]);}window.FPANIM=null;}catch(e){}one(0);};
- if(window.FPANIM)anims();else{const sc=document.createElement('script');sc.src='../models/fp_anim.js';sc.onload=anims;sc.onerror=()=>one(0);document.head.appendChild(sc);}}
+ const one=(n,complete)=>{
+  let finished=false;
+  const finish=()=>{if(finished)return;finished=true;complete();};
+  const go=()=>{
+   const u=GLM['fp_'+n];
+   if(!u||!T.GLTFLoader){finish();return;}
+   try{
+    new T.GLTFLoader().load(u.glb,g=>{
+     try{
+      const so=g.scene;let skin=false;
+      so.traverse(q=>{
+       if(q.isMesh){
+        if(q.isSkinnedMesh)skin=true;
+        const ms=Array.isArray(q.material)?q.material:[q.material];
+        const nm=ms.map(o=>{
+         const L=new T.MeshLambertMaterial({map:o.map||null,color:o.map?0xffffff:(o.color||col('#888888')),side:o.side});
+         if(o.map)o.map.colorSpace=T.SRGBColorSpace;
+         if(o.alphaTest||o.transparent)L.alphaTest=.5;
+         return L;
+        });
+        q.material=Array.isArray(q.material)?nm:nm[0];
+        q.castShadow=false;
+        try{
+         if(!FOLK_LOCAL[n]&&!Array.isArray(q.material)&&(!q.geometry.groups||q.geometry.groups.length<=1))
+          q.geometry=(window.__FDEC=window.__FDEC||{})[q.geometry.uuid]||(window.__FDEC[q.geometry.uuid]=rpDecGeo(q.geometry));
+        }catch(e){}
+       }
+      });
+      const fx=FOLK_FIX[n];let h,y0;
+      if(fx&&fx.h){h=fx.h;y0=fx.y0;}
+      else{so.updateMatrixWorld(true);const b=new T.Box3().setFromObject(so);h=b.max.y-b.min.y;y0=b.min.y;}
+      FOLK.M[n]={so,an:g.animations||[],skin,h,y0,rig:fx&&fx.rig};
+     }catch(e){console.log('folk',n,e);}
+     delete GLM['fp_'+n];
+     finish();
+    },undefined,()=>{
+     delete GLM['fp_'+n];
+     finish();
+    });
+   }catch(e){finish();}
+  };
+  const w=FOLK.wait[n];
+  if(GLM['fp_'+n]||w==='err')go();
+  else FOLK.wait[n]=go;
+ };
+ /* Model-data scripts are fetched in parallel. Parse/load at most two GLBs at a time:
+    avoid the old 20-model serial download chain without creating an all-at-once memory spike. */
+ const startBatch=()=>{
+  let next=0,active=0,finished=0;
+  const pump=()=>{
+   while(active<2&&next<FOLK_LIST.length){
+    const n=FOLK_LIST[next++];
+    active++;
+    one(n,()=>{
+     active--;finished++;
+     if(finished===FOLK_LIST.length)fin();
+     else pump();
+    });
+   }
+  };
+  if(!FOLK_LIST.length)fin();else pump();
+ };
+ FOLK.wait={};
+ for(const n of FOLK_LIST){
+  const sc=document.createElement('script');
+  sc.src=(FOLK_LOCAL[n]?'models/':'../models/')+'fp_'+n+'.js';
+  const done=e=>{
+   const f=FOLK.wait[n];
+   FOLK.wait[n]=e?'err':'ok';
+   if(typeof f==='function')f();
+  };
+  sc.onload=()=>done(0);
+  sc.onerror=()=>done(1);
+  document.head.appendChild(sc);
+ }
+ const anims=()=>{
+  try{
+   const D=window.FPANIM;
+   if(D)for(const r in D){
+    FOLK.clips[r]={};
+    for(const k in D[r])FOLK.clips[r][k]=T.AnimationClip.parse(D[r][k]);
+   }
+   window.FPANIM=null;
+  }catch(e){}
+  startBatch();
+ };
+ if(window.FPANIM)anims();
+ else{
+  const sc=document.createElement('script');
+  sc.src='../models/fp_anim.js';
+  sc.onload=anims;
+  sc.onerror=startBatch;
+  document.head.appendChild(sc);
+ }
+}
 /* one figure: ht in yards (the game's unit); faces +z like the Renderpeople figures */
 function mkFolk(n,ht,hi){/* T74 folk tier: sideline folk decimated at clone time (incl. local mei/fabienne/dennis guests); studio analyst hi */const m=FOLK.M[n];if(!m)return null;const o=m.skin&&T.SkeletonUtils?T.SkeletonUtils.clone(m.so):m.so.clone(true);const w=new T.Group(),inner=new T.Group();inner.add(o);w.add(inner);const s=(ht||m.h*1.0936)/m.h;inner.scale.setScalar(s);inner.position.y=-m.y0*s;
  const B={root:w,obj:o,mix:null,acts:{},rp:true,folk:n,vis:0,cur:''};if(m.skin){B.mix=new T.AnimationMixer(o);m.an.forEach((c,i)=>{B.acts['own'+i]=B.mix.clipAction(c);});const fc=m.rig&&FOLK.clips[m.rig];if(fc)for(const k in fc)B.acts[k]=B.mix.clipAction(fc[k]);}
