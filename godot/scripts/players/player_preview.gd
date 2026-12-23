@@ -72,7 +72,7 @@ func _apply_original_body_texture(root: Node) -> Dictionary:
 			if original_material == null:
 				continue
 			var material_name := original_material.resource_name
-			var surface_name := mesh_instance.mesh.surface_get_name(surface_index)
+			var surface_name: String = mesh_instance.mesh.surface_get_name(surface_index)
 			if not (
 				material_name == "Bodymat"
 				or material_name == "Fabric-Linen"
