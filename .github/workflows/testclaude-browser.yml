@@ -1,0 +1,69 @@
+name: testclaude headless performance and gameplay test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/testclaude-browser.yml'
+      - '.github/scripts/testclaude-browser.cjs'
+  workflow_dispatch:
+
+concurrency:
+  group: testclaude-headless
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  chromium:
+    name: Chromium testclaude gameplay and frame pacing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Check out test harness
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Playwright and Chromium
+        run: |
+          mkdir -p "$RUNNER_TEMP/playwright"
+          npm install --prefix "$RUNNER_TEMP/playwright" playwright@1.58.0
+          "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: Wait for optimized testclaude Pages build
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsSL "https://jtfresh90.github.io/gridiron-legends/testclaude/?cb=$i" | grep -Fq 'T84 adaptive: desktop retains'; then
+              echo "Optimized testclaude build is live."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "The optimized testclaude Pages build was not found."
+          exit 1
+
+      - name: Run full-quality desktop gameplay and frame-pacing test
+        timeout-minutes: 14
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/playwright/node_modules"
+          export TEST_URL="https://jtfresh90.github.io/gridiron-legends/testclaude/"
+          export TEST_PROFILE=desktop
+          export TEST_OUTPUT=test-results-testclaude
+          export CAPTURE_SIDELINES=0
+          node .github/scripts/testclaude-browser.cjs
+
+      - name: Upload screenshots, frame-pacing metrics, and browser report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testclaude-headless-chromium-results
+          path: test-results-testclaude/
+          if-no-files-found: warn
+          retention-days: 14
