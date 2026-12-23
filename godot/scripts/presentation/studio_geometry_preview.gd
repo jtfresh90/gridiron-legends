@@ -1,6 +1,7 @@
 extends Node3D
 
 const ScreenshotCapture = preload("res://scripts/presentation/screenshot_capture.gd")
+const PreviewFraming = preload("res://scripts/presentation/preview_framing.gd")
 
 const FAB_ASSETS: Array[Dictionary] = [
 	{
@@ -18,6 +19,7 @@ const FAB_ASSETS: Array[Dictionary] = [
 ]
 
 func _ready() -> void:
+	PreviewFraming.setup_preview_environment(self)
 	var failures: Array[String] = []
 	for asset_index in range(FAB_ASSETS.size()):
 		var asset: Dictionary = FAB_ASSETS[asset_index]
@@ -50,6 +52,8 @@ func _ready() -> void:
 			)
 		if int(audit["surfaces_with_materials"]) != int(audit["surface_count"]):
 			failures.append("%s: one or more imported surfaces has no material" % asset["name"])
+
+	PreviewFraming.frame_camera(self, 1.55)
 
 	if not failures.is_empty():
 		for failure in failures:
