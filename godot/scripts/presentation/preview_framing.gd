@@ -5,20 +5,101 @@ static func setup_preview_environment(root: Node3D) -> void:
 	environment_node.name = "PreviewWorldEnvironment"
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color(0.018, 0.028, 0.047, 1.0)
+	environment.background_color = Color(0.025, 0.034, 0.052, 1.0)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color(0.48, 0.53, 0.62, 1.0)
-	environment.ambient_light_energy = 0.85
+	environment.ambient_light_color = Color(0.55, 0.59, 0.66, 1.0)
+	environment.ambient_light_energy = 0.24
 	environment_node.environment = environment
 	root.add_child(environment_node)
+
+	# Preview scenes also define their own key light. Keep that key, but avoid
+	# washing out the photo textures with an excessive ambient + fill stack.
+	var existing_lights := root.find_children("*", "DirectionalLight3D", true, false)
+	for light_variant in existing_lights:
+		var key_light := light_variant as DirectionalLight3D
+		if key_light != null:
+			key_light.light_energy = minf(key_light.light_energy, 0.72)
 
 	var fill_light := DirectionalLight3D.new()
 	fill_light.name = "PreviewFillLight"
 	fill_light.rotation_degrees = Vector3(-22.0, 145.0, 0.0)
-	fill_light.light_color = Color(0.72, 0.81, 1.0, 1.0)
-	fill_light.light_energy = 0.55
+	fill_light.light_color = Color(0.78, 0.84, 0.95, 1.0)
+	fill_light.light_energy = 0.14
 	fill_light.shadow_enabled = false
 	root.add_child(fill_light)
+
+
+# Matches the legacy Renderpeople prepRP coordinate conversion: infer the
+# source model's up and lateral directions from head, feet, and upper arms,
+# rotate it into the game's Y-up player-facing basis, and put the feet on Y=0.
+static func orient_renderpeople_actor(model_root: Node3D) -> Dictionary:
+	var skeleton_nodes := model_root.find_children("*", "Skeleton3D", true, false)
+	if skeleton_nodes.is_empty():
+		push_warning("Renderpeople orientation: no Skeleton3D found for " + model_root.name)
+		return {}
+	var skeleton := skeleton_nodes[0] as Skeleton3D
+	if skeleton == null:
+		return {}
+
+	var head_index := skeleton.find_bone("head")
+	var left_foot_index := skeleton.find_bone("foot_l")
+	var right_foot_index := skeleton.find_bone("foot_r")
+	var left_arm_index := skeleton.find_bone("upperarm_l")
+	var right_arm_index := skeleton.find_bone("upperarm_r")
+	if head_index < 0 or left_foot_index < 0 or right_foot_index < 0 or left_arm_index < 0 or right_arm_index < 0:
+		push_warning("Renderpeople orientation: required reference bones missing for " + model_root.name)
+		return {}
+
+	skeleton.force_update_all_bone_transforms()
+	var root_inverse := model_root.global_transform.affine_inverse()
+	var skeleton_transform := skeleton.global_transform
+	var head_position := root_inverse * (skeleton_transform * skeleton.get_bone_global_pose(head_index).origin)
+	var left_foot := root_inverse * (skeleton_transform * skeleton.get_bone_global_pose(left_foot_index).origin)
+	var right_foot := root_inverse * (skeleton_transform * skeleton.get_bone_global_pose(right_foot_index).origin)
+	var left_arm := root_inverse * (skeleton_transform * skeleton.get_bone_global_pose(left_arm_index).origin)
+	var right_arm := root_inverse * (skeleton_transform * skeleton.get_bone_global_pose(right_arm_index).origin)
+
+	var feet_center := (left_foot + right_foot) * 0.5
+	var up := (head_position - feet_center).normalized()
+	var lateral := left_arm - right_arm
+	lateral -= up * lateral.dot(up)
+	if up.length_squared() < 0.9 or lateral.length_squared() < 0.0001:
+		push_warning("Renderpeople orientation: degenerate reference axes for " + model_root.name)
+		return {}
+
+	lateral = lateral.normalized()
+	var forward := lateral.cross(up).normalized()
+	var right := up.cross(forward).normalized()
+	if forward.length_squared() < 0.9 or right.length_squared() < 0.9:
+		push_warning("Renderpeople orientation: could not build a stable basis for " + model_root.name)
+		return {}
+
+	var orientation := Basis(right, up, forward).get_rotation_quaternion().inverse()
+	orientation = Quaternion(Vector3.UP, PI) * orientation
+
+	var lowest_y := 1.0e20
+	var highest_y := -1.0e20
+	for bone_index in range(skeleton.get_bone_count()):
+		var bone_position := root_inverse * (
+			skeleton_transform * skeleton.get_bone_global_pose(bone_index).origin
+		)
+		var oriented_position := orientation * bone_position
+		lowest_y = minf(lowest_y, oriented_position.y)
+		highest_y = maxf(highest_y, oriented_position.y)
+
+	model_root.quaternion = orientation * model_root.quaternion
+	model_root.position.y -= lowest_y
+	model_root.force_update_transform()
+
+	var summary := {
+		"bone_count": skeleton.get_bone_count(),
+		"height": highest_y - lowest_y,
+		"floor_offset": -lowest_y,
+		"up": up,
+		"forward": forward,
+	}
+	print("RENDERPEOPLE MODEL ORIENTATION %s: %s" % [model_root.name, JSON.stringify(summary)])
+	return summary
 
 
 static func frame_camera(root: Node3D, margin: float = 1.35) -> Dictionary:
@@ -27,6 +108,7 @@ static func frame_camera(root: Node3D, margin: float = 1.35) -> Dictionary:
 		push_warning("Preview framing: scene has no Camera3D.")
 		return {}
 
+	root.force_update_transform()
 	var meshes := root.find_children("*", "MeshInstance3D", true, false)
 	var has_bounds := false
 	var bounds := AABB()
