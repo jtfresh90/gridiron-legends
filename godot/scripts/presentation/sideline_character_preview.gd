@@ -1,5 +1,7 @@
 extends Node3D
 
+const ScreenshotCapture = preload("res://scripts/presentation/screenshot_capture.gd")
+
 const ACTORS: Array[Dictionary] = [
 	{
 		"name": "nathan",
@@ -184,6 +186,15 @@ func _ready() -> void:
 		for failure in _failures:
 			push_error(failure)
 		get_tree().quit(1)
+
+	else:
+		call_deferred("_capture_review_screenshot")
+
+
+func _capture_review_screenshot() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ScreenshotCapture.save_viewport(get_viewport(), "sideline_cast.png")
 
 
 func _read_json_dictionary(path: String) -> Dictionary:
