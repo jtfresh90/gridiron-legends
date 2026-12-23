@@ -1,0 +1,24 @@
+; Godot 4.8 native project configuration.
+config_version=5
+
+[application]
+config/name="Gridiron Legends"
+config/description="Full-fidelity native Godot port of Gridiron Legends."
+run/main_scene="res://scenes/main.tscn"
+
+[autoload]
+GameState="*res://scripts/autoload/game_state.gd"
+SaveSystem="*res://scripts/autoload/save_system.gd"
+
+[display]
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/size/window_width_override=1600
+window/size/window_height_override=900
+window/stretch/mode="canvas_items"
+
+[rendering]
+renderer/rendering_method="forward_plus"
+renderer/rendering_method.mobile="mobile"
+environment/defaults/default_clear_color=Color(0.008, 0.016, 0.032, 1)
+textures/default_filters/use_nearest_mipmap_filter=false
