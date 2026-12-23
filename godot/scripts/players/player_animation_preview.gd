@@ -38,6 +38,7 @@ var _target_skeleton: Skeleton3D
 var _skeleton_path := NodePath()
 var _bone_set: Dictionary = {}
 var _target_hip_y := 104.0
+var _preview_animation_player: AnimationPlayer
 
 
 func _ready() -> void:
@@ -67,6 +68,7 @@ func _ready() -> void:
 			_target_hip_y = hip_rest.origin.y
 
 	var animation_player := AnimationPlayer.new()
+	_preview_animation_player = animation_player
 	animation_player.name = "PlayerAnimationPlayer"
 	animation_player.root_node = NodePath("..")
 	player_root.add_child(animation_player)
@@ -151,6 +153,24 @@ func _ready() -> void:
 
 
 func _capture_review_screenshot() -> void:
+	# Football movement is driven by the match simulation, not by translating
+	# the whole player off the preview stage. Preserve all joint rotations but
+	# disable the preview-only Hips.position track for a centered action pose.
+	if _preview_animation_player != null and _preview_animation_player.has_animation("run"):
+		var run_animation := _preview_animation_player.get_animation("run")
+		for track_index in range(run_animation.get_track_count()):
+			if run_animation.track_get_type(track_index) != Animation.TYPE_POSITION_3D:
+				continue
+			if String(run_animation.track_get_path(track_index)).ends_with(":mixamorigHips"):
+				run_animation.track_set_enabled(track_index, false)
+		_target_skeleton.reset_bone_poses()
+		_preview_animation_player.stop()
+		_preview_animation_player.play("run")
+		_preview_animation_player.advance(0.0)
+		_preview_animation_player.advance(0.34)
+		_target_skeleton.force_update_all_bone_transforms()
+		PreviewFraming.frame_camera(self, 1.5)
+
 	await get_tree().process_frame
 	await get_tree().process_frame
 	ScreenshotCapture.save_viewport(get_viewport(), "player_animation.png")
