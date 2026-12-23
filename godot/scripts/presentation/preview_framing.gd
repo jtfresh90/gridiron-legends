@@ -8,7 +8,7 @@ static func setup_preview_environment(root: Node3D) -> void:
 	environment.background_color = Color(0.025, 0.034, 0.052, 1.0)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color(0.55, 0.59, 0.66, 1.0)
-	environment.ambient_light_energy = 0.24
+	environment.ambient_light_energy = 0.16
 	environment_node.environment = environment
 	root.add_child(environment_node)
 
@@ -18,13 +18,13 @@ static func setup_preview_environment(root: Node3D) -> void:
 	for light_variant in existing_lights:
 		var key_light := light_variant as DirectionalLight3D
 		if key_light != null:
-			key_light.light_energy = minf(key_light.light_energy, 0.72)
+			key_light.light_energy = minf(key_light.light_energy, 0.56)
 
 	var fill_light := DirectionalLight3D.new()
 	fill_light.name = "PreviewFillLight"
 	fill_light.rotation_degrees = Vector3(-22.0, 145.0, 0.0)
 	fill_light.light_color = Color(0.78, 0.84, 0.95, 1.0)
-	fill_light.light_energy = 0.14
+	fill_light.light_energy = 0.10
 	fill_light.shadow_enabled = false
 	root.add_child(fill_light)
 
@@ -125,6 +125,34 @@ static func frame_camera(root: Node3D, margin: float = 1.35) -> Dictionary:
 			else:
 				bounds = bounds.expand(world_point)
 
+	# Skinned MeshInstance3D.get_aabb() can report the bind-pose box rather than
+	# the live deformed character. Include the actual Skeleton3D global bone
+	# positions so cameras frame people by their animated rig, not stale mesh bounds.
+	var skeleton_nodes := root.find_children("*", "Skeleton3D", true, false)
+	var skeleton_bone_count := 0
+	for skeleton_variant in skeleton_nodes:
+		var skeleton := skeleton_variant as Skeleton3D
+		if skeleton == null:
+			continue
+		skeleton.force_update_all_bone_transforms()
+		for bone_index in range(skeleton.get_bone_count()):
+			var world_position := (
+				skeleton.global_transform
+				* skeleton.get_bone_global_pose(bone_index)
+			).origin
+			var bone_extent := Vector3(6.0, 7.0, 6.0)
+			for offset in [
+				Vector3(-bone_extent.x, -bone_extent.y, -bone_extent.z),
+				Vector3(bone_extent.x, bone_extent.y, bone_extent.z),
+			]:
+				var bone_corner := world_position + offset
+				if not has_bounds:
+					bounds = AABB(bone_corner, Vector3.ZERO)
+					has_bounds = true
+				else:
+					bounds = bounds.expand(bone_corner)
+			skeleton_bone_count += 1
+
 	if not has_bounds or bounds.size.length_squared() < 0.000001:
 		push_warning("Preview framing: no usable mesh bounds were found.")
 		return {}
@@ -147,6 +175,8 @@ static func frame_camera(root: Node3D, margin: float = 1.35) -> Dictionary:
 
 	var summary := {
 		"mesh_count": meshes.size(),
+		"skeleton_count": skeleton_nodes.size(),
+		"skeleton_bone_count": skeleton_bone_count,
 		"bounds_center": target,
 		"bounds_size": bounds.size,
 		"camera_position": camera.position,
