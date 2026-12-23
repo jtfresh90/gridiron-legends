@@ -136,16 +136,18 @@ static func frame_camera(root: Node3D, margin: float = 1.35) -> Dictionary:
 			continue
 		skeleton.force_update_all_bone_transforms()
 		for bone_index in range(skeleton.get_bone_count()):
-			var world_position := (
+			var bone_transform: Transform3D = (
 				skeleton.global_transform
 				* skeleton.get_bone_global_pose(bone_index)
-			).origin
-			var bone_extent := Vector3(6.0, 7.0, 6.0)
-			for offset in [
+			)
+			var world_position: Vector3 = bone_transform.origin
+			var bone_extent: Vector3 = Vector3(6.0, 7.0, 6.0)
+			var bone_offsets: Array[Vector3] = [
 				Vector3(-bone_extent.x, -bone_extent.y, -bone_extent.z),
 				Vector3(bone_extent.x, bone_extent.y, bone_extent.z),
-			]:
-				var bone_corner := world_position + offset
+			]
+			for offset: Vector3 in bone_offsets:
+				var bone_corner: Vector3 = world_position + offset
 				if not has_bounds:
 					bounds = AABB(bone_corner, Vector3.ZERO)
 					has_bounds = true
