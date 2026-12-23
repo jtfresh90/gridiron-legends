@@ -40,7 +40,7 @@ jobs:
       - name: Wait for optimized testclaude Pages build
         run: |
           for i in $(seq 1 60); do
-            if curl -fsSL "https://jtfresh90.github.io/gridiron-legends/testclaude/?cb=$i" | grep -Fq 'T84 adaptive: desktop retains'; then
+            if curl -fsSL "https://jtfresh90.github.io/gridiron-legends/testclaude/?cb=$i" | grep -Fq 'T84 adaptive: preserve two at full speed'; then
               echo "Optimized testclaude build is live."
               exit 0
             fi
