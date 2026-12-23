@@ -152,7 +152,7 @@ func _test_overtime(engine) -> void:
 	_expect(result["event"] == "overtime_started", "Tied college game must start overtime.")
 	_expect(String(college["phase"]) == "overtime" and String(college["overtime"]["format"]) == "shootout", "College overtime must use alternating possessions.")
 	engine.complete_overtime_possession(college)
-	engine["score"] = [17, 17]
+	college["score"] = [17, 17]
 	result = engine.complete_overtime_possession(college)
 	_expect(result["event"] == "overtime_new_round", "A tied shootout must advance to the next round.")
 	_expect(bool(college["overtime"]["two_point_only"]) == false, "College first overtime round must allow regular tries.")
