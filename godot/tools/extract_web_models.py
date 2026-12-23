@@ -25,6 +25,11 @@ CHUNK_RE = re.compile(
     r'\+\s*"(?P<data>[A-Za-z0-9+/=]+)"'
 )
 
+DIRECT_B64_RE = re.compile(
+    r'\[\s*["\'](?P<key>[A-Za-z0-9_-]+)["\']\s*=\s*'
+    r'["\'](?P<data>[A-Za-z0-9+/=\r\n]{64,})["\']'
+)
+
 MIME_EXTENSIONS = {
     "model/gltf-binary": ".glb",
     "image/png": ".png",
@@ -60,6 +65,7 @@ def extract(source_dirs: list[Path], output_dir: Path) -> dict[str, Any]:
     assets: list[dict[str, Any]] = []
     warnings: list[str] = []
     chunks: dict[str, list[tuple[str, str]]] = {}
+    direct_glbs: dict[str, tuple[Path, bytes]] = {}
     source_files: list[Path] = []
     for source_dir in source_dirs:
         if not source_dir.exists():
@@ -77,6 +83,25 @@ def extract(source_dirs: list[Path], output_dir: Path) -> dict[str, Any]:
             chunks.setdefault(match.group("key"), []).append(
                 (source.name, match.group("data"))
             )
+
+        # Some source packs store one complete GLB as a raw base64 string.
+        # This is how the original animation library (GLM["anims"]) is packed.
+        for match in DIRECT_B64_RE.finditer(text):
+            try:
+                payload = decode_base64(match.group("data"))
+            except (ValueError, binascii.Error):
+                continue
+            if not is_glb(payload):
+                continue
+            key = match.group("key")
+            previous = direct_glbs.get(key)
+            if previous is not None and previous[1] != payload:
+                warnings.append(
+                    f"Conflicting direct GLB assignments for key {key}: "
+                    f"{previous[0].name} and {source.name}"
+                )
+                continue
+            direct_glbs[key] = (source, payload)
 
         uri_index = 0
         for match in DATA_URI_RE.finditer(text):
@@ -105,6 +130,17 @@ def extract(source_dirs: list[Path], output_dir: Path) -> dict[str, Any]:
             })
             uri_index += 1
 
+    for key, (source, payload) in direct_glbs.items():
+        target = output_dir / f"{safe_stem(key)}.glb"
+        target.write_bytes(payload)
+        assets.append({
+            "source": str(source),
+            "output": str(target),
+            "mime": "model/gltf-binary",
+            "bytes": len(payload),
+            "sha256": sha256(payload)
+        })
+
     for key, pieces in chunks.items():
         pieces.sort(key=lambda item: item[0])
         encoded = "".join(piece for _, piece in pieces)
@@ -128,7 +164,7 @@ def extract(source_dirs: list[Path], output_dir: Path) -> dict[str, Any]:
 
     manifest = {
         "format": 1,
-        "description": "Unmodified GLB and texture payloads.",
+        "description": "Original GLB and texture payloads; mesh and texture bytes are not simplified.",
         "assets": assets,
         "warnings": warnings
     }
