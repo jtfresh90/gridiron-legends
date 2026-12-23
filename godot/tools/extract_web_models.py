@@ -18,15 +18,19 @@ from pathlib import Path
 from typing import Any
 
 DATA_URI_RE = re.compile(r'data:(?P<mime>[^;,]+);base64,(?P<data>[A-Za-z0-9+/=\r\n]+)')
-FIELD_RE = re.compile(r'"(?P<field>glb|dif|mask|image|texture)"\s*:\s*"data:')
+FIELD_RE = re.compile(r'"(?P<field>glb|dif|mask|image|texture)"\s*:\s*"')
 CHUNK_RE = re.compile(
     r'\["(?P<key>[A-Za-z0-9_-]+)"\]\s*=\s*'
     r'\(\(window\.GLM\|\|\{\}\)\["(?P=key)"\]\|\|""\)\s*'
     r'\+\s*"(?P<data>[A-Za-z0-9+/=]+)"'
 )
 
-MIME_EXTENSIONS = {"model/gltf-binary": ".glb", "image/png": ".png",
-                   "image/jpeg": ".jpg", "image/webp": ".webp"}
+MIME_EXTENSIONS = {
+    "model/gltf-binary": ".glb",
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/webp": ".webp",
+}
 
 
 def decode_base64(value: str) -> bytes:
@@ -70,7 +74,9 @@ def extract(source_dirs: list[Path], output_dir: Path) -> dict[str, Any]:
             warnings.append(f"Skipped non-UTF-8 source: {source}")
             continue
         for match in CHUNK_RE.finditer(text):
-            chunks.setdefault(match.group("key"), []).append((source.name, match.group("data")))
+            chunks.setdefault(match.group("key"), []).append(
+                (source.name, match.group("data"))
+            )
 
         uri_index = 0
         for match in DATA_URI_RE.finditer(text):
@@ -90,8 +96,13 @@ def extract(source_dirs: list[Path], output_dir: Path) -> dict[str, Any]:
             field = field_match.group("field") if field_match else str(uri_index)
             target = output_dir / f"{safe_stem(source.stem)}_{field}{extension}"
             target.write_bytes(payload)
-            assets.append({"source": str(source), "output": str(target), "mime": mime,
-                           "bytes": len(payload), "sha256": sha256(payload)})
+            assets.append({
+                "source": str(source),
+                "output": str(target),
+                "mime": mime,
+                "bytes": len(payload),
+                "sha256": sha256(payload)
+            })
             uri_index += 1
 
     for key, pieces in chunks.items():
@@ -107,23 +118,42 @@ def extract(source_dirs: list[Path], output_dir: Path) -> dict[str, Any]:
             continue
         target = output_dir / f"{safe_stem(key)}.glb"
         target.write_bytes(payload)
-        assets.append({"source": [name for name, _ in pieces], "output": str(target),
-                       "mime": "model/gltf-binary", "bytes": len(payload),
-                       "sha256": sha256(payload)})
+        assets.append({
+            "source": [name for name, _ in pieces],
+            "output": str(target),
+            "mime": "model/gltf-binary",
+            "bytes": len(payload),
+            "sha256": sha256(payload)
+        })
 
-    manifest = {"format": 1, "description": "Unmodified GLB and texture payloads.",
-                "assets": assets, "warnings": warnings}
+    manifest = {
+        "format": 1,
+        "description": "Unmodified GLB and texture payloads.",
+        "assets": assets,
+        "warnings": warnings
+    }
     (output_dir / "asset_import_manifest.json").write_text(
-        json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        json.dumps(manifest, indent=2) + "\n",
+        encoding="utf-8"
+    )
     return manifest
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, action="append", required=True,
-                        help="Source folder; pass more than once to combine sources.")
-    parser.add_argument("--output", type=Path, required=True,
-                        help="Directory for extracted GLB and textures.")
+    parser.add_argument(
+        "--source",
+        type=Path,
+        action="append",
+        required=True,
+        help="Source folder; pass more than once to combine sources."
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="Directory for extracted GLB and textures."
+    )
     args = parser.parse_args()
     manifest = extract(args.source, args.output)
     print(f"Extracted {len(manifest['assets'])} assets to {args.output}")
