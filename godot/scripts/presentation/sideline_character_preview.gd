@@ -61,7 +61,7 @@ func _ready() -> void:
 
 		for clip_name_variant in legacy_clips.keys():
 			var clip_name := String(clip_name_variant)
-			var converted := _convert_clip(legacy_clips[clip_name_variant], skeleton, bone_set, skeleton_path)
+			var converted := _convert_clip(legacy_clips[clip_name_variant], bone_set, skeleton_path)
 			if converted.get_track_count() == 0:
 				_failures.append("%s/%s: legacy actor clip has no matched skeleton tracks." % [actor_name, clip_name])
 				continue
@@ -79,7 +79,7 @@ func _ready() -> void:
 			var clip_name := String(clip_name_variant)
 			if library.has_animation(clip_name):
 				continue
-			var converted := _convert_clip(staff_clips[clip_name_variant], skeleton, bone_set, skeleton_path)
+			var converted := _convert_clip(staff_clips[clip_name_variant], bone_set, skeleton_path)
 			if converted.get_track_count() == 0:
 				_failures.append("%s/%s: compact staff clip has no matched skeleton tracks." % [actor_name, clip_name])
 				continue
@@ -151,7 +151,6 @@ func _read_json_dictionary(path: String) -> Dictionary:
 
 func _convert_clip(
 	clip_data: Variant,
-	skeleton: Skeleton3D,
 	bone_set: Dictionary,
 	skeleton_path: NodePath
 ) -> Animation:
