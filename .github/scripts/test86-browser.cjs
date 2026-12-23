@@ -319,6 +319,10 @@ async function main() {
     await page.waitForTimeout(15000);
     state = await snapshot(page);
     report.checkpoints.fieldStable = state;
+    if (process.env.CAPTURE_SIDELINES === '1') {
+      console.log('[test86] capturing close-up views of both sideline model groups.');
+      await captureSidelineViews(page);
+    }
 
     if (!state.ingame || state.appHidden !== true || state.canvas?.display === 'none') {
       throw new Error('Gameplay did not remain on the field after the presentation transition.');
