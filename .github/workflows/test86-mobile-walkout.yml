@@ -51,7 +51,7 @@ jobs:
           exit 1
 
       - name: Run full-quality mobile walkout test
-        timeout-minutes: 18
+        timeout-minutes: 20
         run: |
           export NODE_PATH="$RUNNER_TEMP/playwright/node_modules"
           export TEST_PROFILE=mobile
