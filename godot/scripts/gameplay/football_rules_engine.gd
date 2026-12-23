@@ -392,6 +392,7 @@ func _end_period(state: Dictionary) -> Dictionary:
 	var period: int = int(state["period"])
 	var score: Array = state["score"]
 	state["clock_running"] = false
+
 	if period < 4:
 		state["period"] = period + 1
 		state["clock_seconds"] = float(state["quarter_seconds"])
@@ -399,10 +400,40 @@ func _end_period(state: Dictionary) -> Dictionary:
 		if period == 2:
 			return _event(state, "halftime", "Halftime")
 		return _event(state, "period_end", "End of period " + str(period))
+
 	if int(score[0]) != int(score[1]):
 		state["phase"] = "game_over"
 		state["match_over"] = true
 		return _event(state, "game_over", "Final")
+
+	var rules: Dictionary = state["rules"]
+	var overtime_format: String = String(rules["overtime_format"])
+	if period >= 5 and overtime_format == "timed":
+		if not bool(state["is_playoff"]):
+			state["phase"] = "game_over"
+			state["match_over"] = true
+			return _event(state, "game_over_tie", "Final — overtime ended tied")
+
+		var overtime: Dictionary = state["overtime"]
+		var next_round: int = int(overtime.get("round", 1)) + 1
+		var next_team: int = 1 - int(overtime.get("active_team", 0))
+		overtime["round"] = next_round
+		overtime["active_team"] = next_team
+		overtime["possessions_done"] = [false, false]
+		overtime["two_point_only"] = false
+		state["overtime"] = overtime
+		state["period"] = period + 1
+		state["clock_seconds"] = float(state["quarter_seconds"])
+		_set_series(
+			state,
+			next_team,
+			_own_to_absolute(next_team, float(rules["overtime_spot"]), float(rules["field_length"]))
+		)
+		return _event(state, "overtime_period_started", "Next timed overtime period", {
+			"round": next_round,
+			"team": next_team,
+		})
+
 	_begin_overtime(state)
 	return _event(state, "overtime_started", "Overtime")
 
@@ -421,9 +452,18 @@ func _begin_overtime(state: Dictionary) -> void:
 		"two_point_only": false,
 	}
 	if format == "timed":
-		state["clock_seconds"] = float(state["quarter_seconds"]) * 0.6666667
-	else:
-		state["clock_seconds"] = 0.0
+		# The original Pro game uses a 10-minute regular-season OT and a
+		# full 15-minute playoff OT. It is a clocked period with live snaps.
+		var duration_scale: float = 1.0 if bool(state["is_playoff"]) else (2.0 / 3.0)
+		state["clock_seconds"] = float(state["quarter_seconds"]) * duration_scale
+		_set_series(
+			state,
+			first_team,
+			_own_to_absolute(first_team, float(rules["overtime_spot"]), float(rules["field_length"]))
+		)
+		return
+
+	state["clock_seconds"] = 0.0
 	state["phase"] = "overtime"
 	_set_series(
 		state,
