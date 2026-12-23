@@ -21,10 +21,14 @@ A feature is not checked just because it exists in the browser source.
 - [x] Feature registry and migration-control menu.
 - [x] Versioned local save-file foundation.
 - [x] Source model archive and asset manifest.
-- [x] First GLB/texture extraction tool and unit tests.
-- [ ] Open and run the project in Godot editor.
-- [ ] Validate the imported player GLB, skeleton, skins, and animation library.
-- [ ] Validate stadium, studio, sideline, and crowd asset imports.
+- [x] GLB/texture extraction tool and unit tests.
+- [x] 54 original binary/model/texture assets extracted with zero extractor warnings.
+- [x] Godot 4.8 headless editor import and main-menu smoke test.
+- [x] Original player GLB imported and audited: 1 Skeleton3D, 41 bones, 6 mesh nodes, 11 mesh surfaces, all 11 with materials.
+- [x] Three commentator GLBs imported and audited: 1 Skeleton3D and 88 bones each; 1 mesh surface with material each.
+- [ ] Validate player skin-weight deformation, bind pose, and animation retargeting in motion.
+- [ ] Convert the custom Fab sci-fi studio and stage geometry; source files remain preserved.
+- [ ] Rebuild and visually compare complete stadium, sideline, crowd, and studio scenes.
 
 ## Modes, leagues, and management
 
@@ -57,8 +61,9 @@ A feature is not checked just because it exists in the browser source.
 
 ## Player models, animation, and customization
 
-- [ ] Import full-quality football player model, without reducing mesh or texture quality.
-- [ ] Validate bones, skin weights, bind pose, scale, and root motion.
+- [x] Extract and import the original full-quality football player GLB without reducing mesh or texture payloads.
+- [x] Audit imported Skeleton3D and 41-bone hierarchy, mesh surfaces, and material assignments.
+- [ ] Validate skin-weight deformation, bind pose, root scale/root motion, and animation playback.
 - [ ] Import and retarget the original animation library.
 - [ ] Idle, walk, jog, sprint, backpedal, strafe, tackle, fall, get-up, hike, kick, throw, catch, celebration.
 - [ ] Full roster, bench substitutions, and complete walkout lineup.
@@ -83,7 +88,8 @@ A feature is not checked just because it exists in the browser source.
 
 ## Broadcast, studio, and presentation
 
-- [ ] Preserve commentator character models and complete studio set.
+- [x] Import and audit all three original commentator character GLBs (88-bone rigs).
+- [ ] Convert and rebuild the complete studio set, including its custom procedural geometry.
 - [ ] Studio cameras, anchor animations, and synchronized speech.
 - [ ] Play-by-play, analyst, sideline reporter, and weekly-show presentation.
 - [ ] Voice playback, TTS fallback, commentary triggers, and audio mix.
