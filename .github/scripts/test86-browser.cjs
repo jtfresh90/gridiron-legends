@@ -59,10 +59,17 @@ async function captureSidelineViews(page) {
       const canvas = renderer.domElement;
       const W = 53.3;
       const originalWidth = canvas.width, originalHeight = canvas.height;
-      const positions = [
-        {name:'away-sideline-close',x:-(W/2+14),y:4.5,z:-50,tx:-(W/2+4),ty:1.1,tz:-50},
-        {name:'home-sideline-close',x:W/2+14,y:4.5,z:-50,tx:W/2+4,ty:1.1,tz:-50}
-      ];
+      const L = 120;
+      const positions = [];
+      for (const [side,label] of [[-1,'away'],[1,'home']]) {
+        for (const [z,segment] of [[-L*.25,'north'],[-L*.5,'mid'],[-L*.75,'south']]) {
+          positions.push({
+            name: label + '-sideline-' + segment,
+            x: side*(W/2+14), y:5.5, z,
+            tx: side*(W/2+4), ty:1.1, tz:z
+          });
+        }
+      }
       const out = [];
       const oldTarget = renderer.getRenderTarget();
       const oldScissorTest = renderer.getScissorTest();
