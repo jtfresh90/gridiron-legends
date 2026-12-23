@@ -2,6 +2,7 @@ const { chromium, devices } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 
+// Dedicated to Muse test88, published under /testgpt/.
 const URL = process.env.TEST_URL || 'https://jtfresh90.github.io/gridiron-legends/testgpt/';
 const OUT = process.env.TEST_OUTPUT || 'test-results';
 fs.mkdirSync(OUT, { recursive: true });
