@@ -45,7 +45,7 @@ func _ready() -> void:
 		if int(audit.get("surfaces_with_materials", 0)) != int(audit.get("mesh_surface_count", 0)):
 			failures.append("%s: missing imported surface materials" % model_data["name"])
 
-	PreviewFraming.frame_camera(self, 1.55)
+	PreviewFraming.frame_camera(self, 1.55, -1.0)
 
 	if not failures.is_empty():
 		for failure in failures:
