@@ -4,8 +4,8 @@ extends RefCounted
 
 const CAP_SCENE_PATH := "res://assets/equipment/caps/fab_cap.glb"
 const HEAD_BONE_CANDIDATES: Array[String] = ["mixamorigHead", "head"]
-const CAP_SCALE := Vector3(0.37, 0.33, 0.375)
-const CAP_WORLD_OFFSET := Vector3(0.0, 0.06, 0.04)
+const CAP_SCALE := Vector3(0.18, 0.18, 0.19)
+const CAP_WORLD_OFFSET := Vector3(0.0, 0.025, 0.0)
 const SOURCE_GEOMETRY_Z_OFFSET := 0.165
 
 

@@ -6,6 +6,8 @@ const PreviewFraming = preload("res://scripts/presentation/preview_framing.gd")
 const ACTORS: Array[Dictionary] = [
 	{
 		"name": "nathan",
+		"shirt_tint": Color("#f1f2f3"),
+		"pants_tint": Color("#20252d"),
 		"model": "res://assets/characters/sideline/nathan.glb",
 		"diffuse": "res://assets/characters/sideline/nathan_dif.jpg",
 		"mask": "res://assets/characters/sideline/nathan_mask.png",
@@ -22,6 +24,8 @@ const ACTORS: Array[Dictionary] = [
 	},
 	{
 		"name": "sophia",
+		"shirt_tint": Color("#315b9b"),
+		"pants_tint": Color("#252a32"),
 		"model": "res://assets/characters/sideline/sophia.glb",
 		"diffuse": "res://assets/characters/sideline/sophia_dif.jpg",
 		"mask": "res://assets/characters/sideline/sophia_mask.png",
@@ -29,6 +33,8 @@ const ACTORS: Array[Dictionary] = [
 	},
 	{
 		"name": "eric",
+		"shirt_tint": Color("#f2f2f2"),
+		"pants_tint": Color("#20252d"),
 		"model": "res://assets/commentators/rp_eric.glb",
 		"diffuse": "res://assets/commentators/rp_eric_dif.jpg",
 		"mask": "res://assets/commentators/rp_eric_mask.jpg",
@@ -36,6 +42,8 @@ const ACTORS: Array[Dictionary] = [
 	},
 	{
 		"name": "carla",
+		"shirt_tint": Color("#315b9b"),
+		"pants_tint": Color("#252a32"),
 		"model": "res://assets/commentators/rp_carla.glb",
 		"diffuse": "res://assets/commentators/rp_carla_dif.jpg",
 		"mask": "res://assets/commentators/rp_carla_mask.jpg",
@@ -43,6 +51,8 @@ const ACTORS: Array[Dictionary] = [
 	},
 	{
 		"name": "claudia",
+		"shirt_tint": Color("#315b9b"),
+		"pants_tint": Color("#252a32"),
 		"model": "res://assets/commentators/rp_claudia.glb",
 		"diffuse": "res://assets/commentators/rp_claudia_dif.jpg",
 		"mask": "res://assets/commentators/rp_claudia_mask.jpg",

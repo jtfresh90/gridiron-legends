@@ -55,13 +55,22 @@ func _add_renderpeople_cap(actor_data: Dictionary, actor_index: int) -> void:
 		return
 	actor.name = actor_name
 	actor.scale = Vector3.ONE * 0.009
-	actor.position = Vector3(-0.8 if actor_index == 0 else 0.8, 0.0, 0.0)
+	actor.position = Vector3.ZERO
 	add_child(actor)
 
 	var orientation_audit := PreviewFraming.orient_renderpeople_actor(actor)
 	if orientation_audit.is_empty():
 		_failures.append("%s: original Renderpeople orientation could not be derived." % actor_name)
 		return
+
+	var actor_bounds := _actor_world_bounds(actor)
+	if actor_bounds.size.length_squared() < 0.000001:
+		_failures.append("%s: original Renderpeople mesh bounds are empty." % actor_name)
+		return
+	var target_x := -0.62 if actor_index == 0 else 0.62
+	actor.position.x += target_x - actor_bounds.get_center().x
+	actor.position.y -= actor_bounds.position.y
+	actor.force_update_transform()
 
 	var diffuse_path := String(actor_data["diffuse"])
 	var diffuse := load(diffuse_path) as Texture2D if ResourceLoader.exists(diffuse_path) else null
@@ -146,11 +155,11 @@ func _build_environment() -> void:
 	add_child(light)
 
 	var camera := Camera3D.new()
-	camera.position = Vector3(0.0, 1.9, 5.8)
-	camera.fov = 35.0
+	camera.position = Vector3(0.0, 1.55, -5.8)
+	camera.fov = 38.0
 	camera.current = true
 	add_child(camera)
-	camera.look_at(Vector3(0.0, 0.88, 0.0), Vector3.UP)
+	camera.look_at(Vector3(0.0, 0.92, 0.0), Vector3.UP)
 
 
 func _build_labels() -> void:
@@ -193,3 +202,21 @@ func _capture_screenshot() -> void:
 			print("HEADWEAR PREVIEW SCREENSHOT SAVED: ", path)
 		else:
 			push_error("Could not save headwear preview screenshot: %s" % error_string(error))
+
+
+func _actor_world_bounds(actor: Node3D) -> AABB:
+	var bounds := AABB()
+	var has_bounds := false
+	for mesh_variant in actor.find_children("*", "MeshInstance3D", true, false):
+		var mesh := mesh_variant as MeshInstance3D
+		if mesh == null or mesh.mesh == null:
+			continue
+		var local_bounds := mesh.get_aabb()
+		for corner_index in range(8):
+			var point := mesh.global_transform * local_bounds.get_endpoint(corner_index)
+			if not has_bounds:
+				bounds = AABB(point, Vector3.ZERO)
+				has_bounds = true
+			else:
+				bounds = bounds.expand(point)
+	return bounds

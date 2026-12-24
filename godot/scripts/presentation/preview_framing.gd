@@ -8,7 +8,7 @@ static func setup_preview_environment(root: Node3D) -> void:
 	environment.background_color = Color(0.025, 0.034, 0.052, 1.0)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color(0.55, 0.59, 0.66, 1.0)
-	environment.ambient_light_energy = 0.16
+	environment.ambient_light_energy = 0.30
 	environment_node.environment = environment
 	root.add_child(environment_node)
 
@@ -18,13 +18,13 @@ static func setup_preview_environment(root: Node3D) -> void:
 	for light_variant in existing_lights:
 		var key_light := light_variant as DirectionalLight3D
 		if key_light != null:
-			key_light.light_energy = minf(key_light.light_energy, 0.56)
+			key_light.light_energy = minf(key_light.light_energy, 0.72)
 
 	var fill_light := DirectionalLight3D.new()
 	fill_light.name = "PreviewFillLight"
 	fill_light.rotation_degrees = Vector3(-22.0, 145.0, 0.0)
 	fill_light.light_color = Color(0.78, 0.84, 0.95, 1.0)
-	fill_light.light_energy = 0.10
+	fill_light.light_energy = 0.18
 	fill_light.shadow_enabled = false
 	root.add_child(fill_light)
 
