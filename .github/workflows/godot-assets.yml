@@ -1,4 +1,5 @@
 name: Godot asset extraction and import validation
+# Includes the original Fab sideline/referee cap and a head-bone fit screenshot audit.
 
 on:
   push:
