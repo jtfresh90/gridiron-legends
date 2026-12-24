@@ -209,6 +209,18 @@ func _audit_equipment(player: Node3D, helmet_id: String, fit_alignment: Dictiona
 	}
 
 
+func _bounds_from_points(points: Array[Vector3]) -> AABB:
+	var bounds := AABB()
+	var has_point := false
+	for point in points:
+		if not has_point:
+			bounds = AABB(point, Vector3.ZERO)
+			has_point = true
+		else:
+			bounds = bounds.expand(point)
+	return bounds
+
+
 func _build_labels() -> void:
 	var layer := CanvasLayer.new()
 	layer.name = "HelmetPreviewLabels"
