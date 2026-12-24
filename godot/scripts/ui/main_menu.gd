@@ -51,6 +51,22 @@ func _build_ui() -> void:
 	divider.custom_minimum_size = Vector2(0, 2)
 	page.add_child(divider)
 
+	var quick_actions := HBoxContainer.new()
+	quick_actions.add_theme_constant_override("separation", 10)
+	page.add_child(quick_actions)
+
+	var play_button := Button.new()
+	play_button.text = "PLAY 22-PLAYER FIELD TEST"
+	play_button.custom_minimum_size = Vector2(250, 48)
+	play_button.pressed.connect(_open_match)
+	quick_actions.add_child(play_button)
+
+	var equipment_button := Button.new()
+	equipment_button.text = "HELMET FIT PREVIEW"
+	equipment_button.custom_minimum_size = Vector2(210, 48)
+	equipment_button.pressed.connect(_open_equipment_preview)
+	quick_actions.add_child(equipment_button)
+
 	var content := HBoxContainer.new()
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_theme_constant_override("separation", 16)
@@ -155,3 +171,15 @@ func _panel_style(fill: Color, border: Color) -> StyleBoxFlat:
 	style.content_margin_top = 12
 	style.content_margin_bottom = 12
 	return style
+
+
+func _open_match() -> void:
+	var error := get_tree().change_scene_to_file("res://scenes/gameplay/match_field_vertical_slice.tscn")
+	if error != OK:
+		push_error("Could not open the 22-player field test: %s" % error_string(error))
+
+
+func _open_equipment_preview() -> void:
+	var error := get_tree().change_scene_to_file("res://scenes/helmet_player_preview.tscn")
+	if error != OK:
+		push_error("Could not open the original helmet fit preview: %s" % error_string(error))
