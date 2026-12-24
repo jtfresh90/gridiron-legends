@@ -114,6 +114,11 @@ jobs:
           grep -q '"speedflex":true' <<< "$HELMET_OUTPUT"
           grep -q '"f7":true' <<< "$HELMET_OUTPUT"
 
+          HELMET_LIBRARY_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/helmet_asset_audit.tscn --quit-after 3 2>&1)"
+          echo "$HELMET_LIBRARY_OUTPUT"
+          grep -q 'HELMET ASSET LIBRARY AUDIT:' <<< "$HELMET_LIBRARY_OUTPUT"
+          grep -q '"helmet_count":6' <<< "$HELMET_LIBRARY_OUTPUT"
+
           EDITOR_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/player_equipment_editor.tscn --quit-after 3 2>&1)"
           echo "$EDITOR_OUTPUT"
           grep -q "PLAYER EQUIPMENT EDITOR READY:" <<< "$EDITOR_OUTPUT"

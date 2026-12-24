@@ -88,7 +88,8 @@ static func _color_all_surfaces(mesh_instance: MeshInstance3D, color: Color) -> 
 	for surface_index in range(mesh_instance.mesh.get_surface_count()):
 		var original := mesh_instance.get_active_material(surface_index) as StandardMaterial3D
 		var replacement := _duplicate_material(original)
-		replacement.albedo_texture = null
+		# Tint the imported base color while retaining any original diffuse texture.
+		# This preserves fabric weave, shading, and other authored surface detail.
 		replacement.albedo_color = color
 		replacement.roughness = 0.78
 		replacement.metallic = 0.0

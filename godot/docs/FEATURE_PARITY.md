@@ -67,13 +67,14 @@ A feature is not checked just because it exists in the browser source.
 - [x] Extract and import the original full-quality football player GLB without reducing mesh or texture payloads.
 - [x] Audit imported Skeleton3D and 41-bone hierarchy, mesh surfaces, and material assignments.
 - [x] Import the original Gridiron Legends SpeedFlex 54 and F7 54 FBX helmets without mesh reduction; attach either model to the player's `mixamorigHead` bone; validate the fit and show SpeedFlex on one 11-player side and F7 on the other in the match-field slice.
+- [x] Per-player helmet editor with 22 stable match-player IDs, SpeedFlex/F7 selection, shell and facemask colours, glossy/matte/chrome finishes, visor toggle and six tints; individual save/load verified.
 - [ ] Validate skin-weight deformation, bind pose, root scale/root motion, and animation playback.
 - [ ] Import and retarget the original animation library.
 - [ ] Idle, walk, jog, sprint, backpedal, strafe, tackle, fall, get-up, hike, kick, throw, catch, celebration.
 - [ ] Full roster, bench substitutions, and complete walkout lineup.
 - [ ] Supported player appearance options and equipment.
 - [ ] Jersey, pants, sleeve, sock, glove, shoe, and uniform customization.
-- [ ] Helmet shells, facemasks, visors, decals, logos, stripes, finishes, and colours.
+- [ ] Remaining helmet add-ons: decals, logos, stripes, chinstrap/bumpers, and other accessory variants.
 - [ ] Texture-mask material system and team colour maps.
 - [ ] Referee, coach, chain crew, and sideline character rigs/clips.
 
