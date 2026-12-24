@@ -2,6 +2,7 @@ extends Node3D
 
 const RulesEngine = preload("res://scripts/gameplay/football_rules_engine.gd")
 const PlayerAppearance = preload("res://scripts/players/player_appearance.gd")
+const HelmetEquipment = preload("res://scripts/players/player_helmet_equipment.gd")
 const PLAYER_SCENE_PATH := "res://assets/characters/player.glb"
 
 var _rules := RulesEngine.new()
@@ -141,8 +142,10 @@ func _build_full_lineups() -> void:
 			var side_id := "home" if index < 11 else "away"
 			var player_id := "match.%s.player.%02d" % [side_id, index % 11 + 1]
 			var default_helmet_id := "speedflex" if index < 11 else "f7"
+			var default_shell_color := "#2457a6" if index < 11 else "#a82d3b"
+			var default_helmet_options := HelmetEquipment.default_options(default_helmet_id, default_shell_color)
 			var helmet_id := PlayerCustomization.get_or_create_helmet_id(player_id, default_helmet_id)
-			var helmet_result: Dictionary = PlayerCustomization.apply_to_player(player_id, actor)
+			var helmet_result: Dictionary = PlayerCustomization.apply_to_player(player_id, actor, default_helmet_options)
 			if bool(helmet_result.get("ok", false)):
 				_helmet_instance_count += 1
 				if helmet_id == "speedflex":
