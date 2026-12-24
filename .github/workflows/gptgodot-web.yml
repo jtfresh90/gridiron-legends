@@ -127,6 +127,8 @@ jobs:
           grep -q '"helmet_preview_ok":true' <<< "$EDITOR_OUTPUT"
           grep -Eq '"shell_surfaces":[1-9]' <<< "$EDITOR_OUTPUT"
           grep -Eq '"facemask_surfaces":[1-9]' <<< "$EDITOR_OUTPUT"
+          grep -q '"speedflex_independent_chinstrap_tint":false' <<< "$EDITOR_OUTPUT"
+          grep -q '"f7_independent_chinstrap_tint":true' <<< "$EDITOR_OUTPUT"
 
       - name: Export gptgodot Web build
         run: |

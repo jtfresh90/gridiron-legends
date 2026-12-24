@@ -12,6 +12,7 @@ var _helmet_selector: OptionButton
 var _shell_color_picker: ColorPickerButton
 var _facemask_color_picker: ColorPickerButton
 var _chinstrap_color_picker: ColorPickerButton
+var _chinstrap_support_note: Label
 var _shell_finish_selector: OptionButton
 var _facemask_finish_selector: OptionButton
 var _visor_enabled: CheckBox
@@ -32,11 +33,26 @@ func _ready() -> void:
 	_build_editor_ui()
 	_populate_player_selector()
 	_load_player(0)
+	var chinstrap_feature_check := {}
+	if DisplayServer.get_name() == "headless":
+		var speedflex_chinstrap_enabled := not _chinstrap_color_picker.disabled
+		_helmet_selector.select(1)
+		_on_helmet_selected(1)
+		var f7_chinstrap_enabled := not _chinstrap_color_picker.disabled
+		_helmet_selector.select(0)
+		_on_helmet_selected(0)
+		_has_unsaved_changes = false
+		_status_label.text = "Loaded %s. Saved choices are restored automatically." % _current_player_id
+		chinstrap_feature_check = {
+			"speedflex_independent_chinstrap_tint": speedflex_chinstrap_enabled,
+			"f7_independent_chinstrap_tint": f7_chinstrap_enabled,
+		}
 	var appearance: Dictionary = _last_preview_result.get("appearance", {})
 	print("PLAYER EQUIPMENT EDITOR READY: ", JSON.stringify({
 		"player_selector_count": _player_selector.item_count,
 		"player_selector_selected_index": _player_selector.selected,
 		"visor_tint_disabled": _visor_tint_selector.disabled,
+		"chinstrap_feature_check": chinstrap_feature_check,
 		"original_player_loaded": _preview_player != null,
 		"helmet_preview_ok": bool(_last_preview_result.get("ok", false)),
 		"selected_player_id": _current_player_id,
@@ -133,6 +149,12 @@ func _build_editor_ui() -> void:
 	_shell_color_picker = _make_color_row(controls, "Helmet shell", Color("#2457a6"))
 	_facemask_color_picker = _make_color_row(controls, "Facemask / cage", Color("#dddddd"))
 	_chinstrap_color_picker = _make_color_row(controls, "Chinstrap", Color("#1b1d21"))
+	_chinstrap_support_note = Label.new()
+	_chinstrap_support_note.text = "SpeedFlex 54 combines this part into its original accessories mesh. Separate chinstrap tint is available on F7 54."
+	_chinstrap_support_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_chinstrap_support_note.add_theme_font_size_override("font_size", 11)
+	_chinstrap_support_note.add_theme_color_override("font_color", Color("#aab5c5"))
+	controls.add_child(_chinstrap_support_note)
 	_shell_color_picker.color_changed.connect(_on_color_changed)
 	_facemask_color_picker.color_changed.connect(_on_color_changed)
 	_chinstrap_color_picker.color_changed.connect(_on_color_changed)
@@ -263,6 +285,11 @@ func _apply_preview() -> void:
 	if not bool(result.get("ok", false)):
 		_status_label.text = "PREVIEW ERROR: " + String(result.get("error", "Unknown helmet error"))
 		return
+	var appearance: Dictionary = result.get("appearance", {})
+	var has_separate_chinstrap := int(appearance.get("chinstrap_surfaces", 0)) > 0
+	_chinstrap_color_picker.disabled = not has_separate_chinstrap
+	_chinstrap_support_note.visible = not has_separate_chinstrap
+	_chinstrap_color_picker.tooltip_text = "This original helmet does not expose a separate chinstrap mesh." if not has_separate_chinstrap else "Tint the original separate chinstrap mesh."
 	if not _has_unsaved_changes:
 		_status_label.text = "Previewing %s  /  %s" % [_current_player_id, _current_helmet_id.to_upper()]
 
