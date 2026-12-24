@@ -192,9 +192,68 @@ func _audit_equipment(player: Node3D, helmet_id: String, fit_alignment: Dictiona
 		"head_top_position_player_local": head_top_position,
 		"head_center_position_player_local": head_center_position,
 		"player_mesh_geometry": _collect_mesh_geometry(player, player_inverse, true),
+		"player_chin_region": _collect_player_chin_region(player, player_inverse),
 		"helmet_contact_geometry": _collect_mesh_geometry(helmet_root, player_inverse, false),
 	}
 
+
+func _collect_player_chin_region(player: Node3D, player_inverse: Transform3D) -> Dictionary:
+	var eye_nodes := player.find_children("*", "MeshInstance3D", true, false)
+	var eye_center := Vector3.ZERO
+	var eyes_found := false
+	for eye_variant in eye_nodes:
+		var eye_mesh := eye_variant as MeshInstance3D
+		if eye_mesh != null and eye_mesh.mesh != null and eye_mesh.name.to_lower() == "eyes":
+			var eye_box := _bounds_from_points(_mesh_points_in_player(eye_mesh, player_inverse))
+			eye_center = eye_box.get_center()
+			eyes_found = true
+			break
+	var body_mesh: MeshInstance3D
+	for body_variant in eye_nodes:
+		var candidate := body_variant as MeshInstance3D
+		if candidate != null and candidate.mesh != null and candidate.name.to_lower() == "body_2":
+			body_mesh = candidate
+			break
+	if body_mesh == null:
+		return {"ok": false, "error": "Body_2 face/body mesh not found.", "eyes_found": eyes_found}
+	var face_points: Array[Vector3] = []
+	for point in _mesh_points_in_player(body_mesh, player_inverse):
+		if point.y >= 150.0 and absf(point.x - eye_center.x) <= 10.0 and point.z >= eye_center.z - 2.0:
+			face_points.append(point)
+	if face_points.is_empty():
+		return {"ok": false, "error": "No upper-front face vertices found.", "eyes_found": eyes_found, "eye_center": eye_center}
+	var face_bounds := _bounds_from_points(face_points)
+	var min_y := face_points[0].y
+	for point in face_points:
+		min_y = minf(min_y, point.y)
+	var chin_points: Array[Vector3] = []
+	for point in face_points:
+		if point.y <= min_y + 1.0:
+			chin_points.append(point)
+	var chin_sum := Vector3.ZERO
+	for point in chin_points:
+		chin_sum += point
+	return {
+		"ok": true,
+		"eyes_found": eyes_found,
+		"eye_center": eye_center,
+		"face_vertex_count": face_points.size(),
+		"face_bounds_min": face_bounds.position,
+		"face_bounds_max": face_bounds.position + face_bounds.size,
+		"chin_vertex_count": chin_points.size(),
+		"chin_anchor": chin_sum / float(chin_points.size()),
+	}
+
+
+func _mesh_points_in_player(mesh_instance: MeshInstance3D, player_inverse: Transform3D) -> Array[Vector3]:
+	var points: Array[Vector3] = []
+	for surface_index in range(mesh_instance.mesh.get_surface_count()):
+		var arrays: Array = mesh_instance.mesh.surface_get_arrays(surface_index)
+		var vertices: Variant = arrays[Mesh.ARRAY_VERTEX]
+		if vertices is PackedVector3Array:
+			for vertex in vertices:
+				points.append(player_inverse * mesh_instance.global_transform * vertex)
+	return points
 
 func _collect_mesh_geometry(root: Node, player_inverse: Transform3D, include_all: bool) -> Array[Dictionary]:
 	var summaries: Array[Dictionary] = []
