@@ -35,6 +35,8 @@ func _ready() -> void:
 	var appearance: Dictionary = _last_preview_result.get("appearance", {})
 	print("PLAYER EQUIPMENT EDITOR READY: ", JSON.stringify({
 		"player_selector_count": _player_selector.item_count,
+		"player_selector_selected_index": _player_selector.selected,
+		"visor_tint_disabled": _visor_tint_selector.disabled,
 		"original_player_loaded": _preview_player != null,
 		"helmet_preview_ok": bool(_last_preview_result.get("ok", false)),
 		"selected_player_id": _current_player_id,
@@ -205,6 +207,7 @@ func _load_player(index: int) -> void:
 	if index < 0 or index >= _player_selector.item_count:
 		return
 	_loading_controls = true
+	_player_selector.select(index)
 	_current_player_id = String(_player_selector.get_item_metadata(index))
 	_is_home_player = _current_player_id.contains(".home.")
 	var saved_equipment := PlayerCustomization.get_player_equipment(_current_player_id)
@@ -227,6 +230,7 @@ func _load_player(index: int) -> void:
 	_shell_finish_selector.select(clampi(int(options.get("shell_finish", 0)), 0, 2))
 	_facemask_finish_selector.select(clampi(int(options.get("facemask_finish", 0)), 0, 2))
 	_visor_enabled.button_pressed = bool(options.get("visor_enabled", _current_helmet_id == "f7"))
+	_visor_tint_selector.disabled = not _visor_enabled.button_pressed
 	_visor_tint_selector.select(clampi(int(options.get("visor_tint", 1)), 0, 5))
 	_has_unsaved_changes = false
 	_loading_controls = false
@@ -264,7 +268,23 @@ func _apply_preview() -> void:
 
 
 func _on_player_selected(index: int) -> void:
+	# Preserve edits when the user changes roster slots instead of silently
+	# discarding the previous player's appearance settings.
+	if _has_unsaved_changes and not _save_current_player():
+		var previous_index := _find_player_index(_current_player_id)
+		if previous_index >= 0:
+			_loading_controls = true
+			_player_selector.select(previous_index)
+			_loading_controls = false
+		return
 	_load_player(index)
+
+
+func _find_player_index(player_id: String) -> int:
+	for index in range(_player_selector.item_count):
+		if String(_player_selector.get_item_metadata(index)) == player_id:
+			return index
+	return -1
 
 
 func _on_helmet_selected(index: int) -> void:
@@ -280,7 +300,8 @@ func _on_color_changed(_color: Color) -> void:
 	_mark_changed()
 
 
-func _on_visor_toggled(_enabled: bool) -> void:
+func _on_visor_toggled(enabled: bool) -> void:
+	_visor_tint_selector.disabled = not enabled
 	_mark_changed()
 
 
@@ -292,7 +313,7 @@ func _mark_changed() -> void:
 	_apply_preview()
 
 
-func _save_current_player() -> void:
+func _save_current_player() -> bool:
 	var result: Dictionary = PlayerCustomization.set_helmet_customization(
 		_current_player_id,
 		_current_helmet_id,
@@ -305,6 +326,8 @@ func _save_current_player() -> void:
 		_status_label.text = "SAVED  /  %s  /  %s" % [_current_player_id, _current_helmet_id.to_upper()]
 	else:
 		_status_label.text = "SAVE ERROR: " + String(result.get("error", "Unknown save error"))
+		return false
+	return true
 
 
 func _reset_to_team_defaults() -> void:
@@ -320,6 +343,7 @@ func _reset_to_team_defaults() -> void:
 	_shell_finish_selector.select(0)
 	_facemask_finish_selector.select(0)
 	_visor_enabled.button_pressed = bool(options["visor_enabled"])
+	_visor_tint_selector.disabled = not _visor_enabled.button_pressed
 	_visor_tint_selector.select(1)
 	_loading_controls = false
 	_has_unsaved_changes = true
@@ -328,8 +352,8 @@ func _reset_to_team_defaults() -> void:
 
 
 func _return_to_main_menu() -> void:
-	if _has_unsaved_changes:
-		_save_current_player()
+	if _has_unsaved_changes and not _save_current_player():
+		return
 	var error := get_tree().change_scene_to_file("res://scenes/main.tscn")
 	if error != OK:
 		push_error("Could not return to the main menu from equipment editor: %s" % error_string(error))
