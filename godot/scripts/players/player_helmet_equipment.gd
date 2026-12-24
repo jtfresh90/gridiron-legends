@@ -1,9 +1,9 @@
 extends RefCounted
 ## Original Gridiron Legends SpeedFlex 54 and F7 54 equipment for the player rig.
 ##
-## The unmodified FBX meshes are attached to mixamorigHead. Appearance changes
-## are material overrides only: source geometry, UVs, mesh surfaces, and fit are
-## preserved.
+## The original FBX meshes are attached to mixamorigHead and fitted from the
+## player's actual lower-face chin contour into each model's original chin cup.
+## Appearance changes remain material overrides; source geometry and UVs stay intact.
 
 const HEAD_BONE_NAME := "mixamorigHead"
 const ATTACHMENT_NAME := "HelmetAttachment"
@@ -112,7 +112,7 @@ static func attach_to_player(player: Node, helmet_id: String, options: Dictionar
 		helmet_node.queue_free()
 		return {
 			"ok": false,
-			"error": String(fit_alignment.get("error", "Could not align original helmet shell to player head.")),
+			"error": String(fit_alignment.get("error", "Could not seat the player's chin in the original helmet chinpiece.")),
 		}
 
 	var appearance := apply_appearance(helmet_node, helmet_id, options)
@@ -149,7 +149,10 @@ static func _align_chin_to_chin_cup(player: Node3D, skeleton: Skeleton3D, helmet
 	# Convert the chin point from player-root space into the head attachment's
 	# local space, so the exact same fit works in the editor and in match rosters.
 	var player_to_skeleton := (player.global_transform.affine_inverse() * skeleton.global_transform).affine_inverse()
-	var chin_in_skeleton: Vector3 = player_to_skeleton * chin_result["chin_anchor_player_local"]
+	var chin_anchor_player: Vector3 = chin_result["chin_anchor_player_local"]
+	var eye_center_player: Vector3 = chin_result["eye_center_player_local"]
+	var chin_lateral_error := absf(chin_anchor_player.x - eye_center_player.x)
+	var chin_in_skeleton: Vector3 = player_to_skeleton * chin_anchor_player
 	var head_pose: Transform3D = skeleton.get_bone_global_pose(head_index)
 	var chin_in_attachment: Vector3 = head_pose.affine_inverse() * chin_in_skeleton
 
@@ -169,7 +172,8 @@ static func _align_chin_to_chin_cup(player: Node3D, skeleton: Skeleton3D, helmet
 		"chin_source_mesh": String(chin_result.get("chin_source_mesh", "Body_2")),
 		"chin_anchor_player_local": chin_result["chin_anchor_player_local"],
 		"chin_anchor_attachment_local": chin_in_attachment,
-		"chin_eye_center_player_local": chin_result.get("eye_center_player_local", Vector3.ZERO),
+		"chin_eye_center_player_local": eye_center_player,
+		"chin_lateral_error": chin_lateral_error,
 		"chin_vertex_count": int(chin_result.get("chin_vertex_count", 0)),
 		"chin_cup_mesh": String(cup_result.get("chin_cup_mesh", "")),
 		"chin_cup_anchor_root_local": cup_anchor_root,

@@ -162,11 +162,13 @@ func _audit_equipment(player: Node3D, helmet_id: String, fit_alignment: Dictiona
 	)
 	var chin_contact_error := float(fit_alignment.get("chin_contact_error", 999999.0))
 	var chin_rest_gap := float(fit_alignment.get("chin_rest_gap", -999999.0))
+	var chin_lateral_error := float(fit_alignment.get("chin_lateral_error", 999999.0))
 	var chin_vertex_count := int(fit_alignment.get("chin_vertex_count", 0))
 	var chin_cup_mesh := String(fit_alignment.get("chin_cup_mesh", ""))
 	var chin_fit_valid := (
 		chin_contact_error < 0.05
 		and absf(chin_rest_gap - 0.8) < 0.05
+		and chin_lateral_error < 1.0
 		and chin_vertex_count > 0
 		and not chin_cup_mesh.is_empty()
 	)
@@ -182,7 +184,7 @@ func _audit_equipment(player: Node3D, helmet_id: String, fit_alignment: Dictiona
 		and chin_fit_valid
 	)
 	if not valid_geometry:
-		_failures.append("%s: helmet geometry/materials, replacement headgear, or chin-to-cup fit failed (fit_error=%.3f, chin_contact_error=%.4f, chin_rest_gap=%.3f, chin_vertices=%d, cup_mesh=%s)." % [helmet_id, fit_error, chin_contact_error, chin_rest_gap, chin_vertex_count, chin_cup_mesh])
+		_failures.append("%s: helmet geometry/materials, replacement headgear, or chin-to-cup fit failed (fit_error=%.3f, chin_contact_error=%.4f, chin_rest_gap=%.3f, chin_lateral_error=%.3f, chin_vertices=%d, cup_mesh=%s)." % [helmet_id, fit_error, chin_contact_error, chin_rest_gap, chin_lateral_error, chin_vertex_count, chin_cup_mesh])
 
 	return {
 		"helmet_id": helmet_id,
@@ -203,6 +205,7 @@ func _audit_equipment(player: Node3D, helmet_id: String, fit_alignment: Dictiona
 		"head_center_position_player_local": head_center_position,
 		"chin_contact_error": chin_contact_error,
 		"chin_rest_gap": chin_rest_gap,
+		"chin_lateral_error": chin_lateral_error,
 		"chin_anchor_player_local": fit_alignment.get("chin_anchor_player_local", Vector3.ZERO),
 		"chin_cup_mesh": chin_cup_mesh,
 		"chin_vertex_count": chin_vertex_count,
