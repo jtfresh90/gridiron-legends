@@ -1,0 +1,233 @@
+name: gptgodot Web preview
+
+on:
+  push:
+    branches: [gptgodot]
+    paths:
+      - "godot/**"
+      - ".github/workflows/gptgodot-web.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gptgodot-web-preview
+  cancel-in-progress: true
+
+jobs:
+  export-test-deploy:
+    name: Export, browser-smoke-test, and publish gptgodot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out gptgodot source
+        uses: actions/checkout@v4
+        with:
+          ref: gptgodot
+          fetch-depth: 0
+
+      - name: Set up Python for asset-pipeline tests
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Godot asset-pipeline unit tests
+        env:
+          PYTHONPATH: godot/tools
+        run: python -m unittest discover -s godot/tools/tests -v
+
+      - name: Install Godot 4.8 stable
+        run: |
+          curl --fail --location --retry 3 --silent --show-error \
+            "https://downloads.godotengine.org/?flavor=stable&platform=linux.64&slug=linux.x86_64.zip&version=4.8" \
+            --output "$RUNNER_TEMP/godot.zip"
+          mkdir -p "$RUNNER_TEMP/godot"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          GODOT_BIN="$(find "$RUNNER_TEMP/godot" -maxdepth 1 -type f -name 'Godot_v4.8*linux.x86_64' -print -quit)"
+          if [ -z "$GODOT_BIN" ]; then
+            echo "Godot 4.8 executable missing from the official archive."
+            find "$RUNNER_TEMP/godot" -maxdepth 2 -type f -print
+            exit 1
+          fi
+          chmod +x "$GODOT_BIN"
+          echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
+          "$GODOT_BIN" --version
+
+      - name: Install matching single-threaded Web export template
+        run: |
+          curl --fail --location --retry 3 --silent --show-error \
+            "https://downloads.godotengine.org/?flavor=stable&platform=templates&slug=export_templates.tpz&version=4.8" \
+            --output "$RUNNER_TEMP/godot-templates.tpz"
+          mkdir -p "$RUNNER_TEMP/godot-templates"
+          unzip -q "$RUNNER_TEMP/godot-templates.tpz" -d "$RUNNER_TEMP/godot-templates"
+          TEMPLATE_SOURCE="$RUNNER_TEMP/godot-templates/templates"
+          TEMPLATE_DEST="$HOME/.local/share/godot/export_templates/4.8.stable"
+          if [ ! -d "$TEMPLATE_SOURCE" ]; then
+            echo "Godot export template archive did not contain the expected templates/ directory."
+            find "$RUNNER_TEMP/godot-templates" -maxdepth 3 -type f -print
+            exit 1
+          fi
+          mkdir -p "$TEMPLATE_DEST"
+          cp -a "$TEMPLATE_SOURCE/." "$TEMPLATE_DEST/"
+          test -s "$TEMPLATE_DEST/web_nothreads_release.zip"
+          echo "Installed Godot 4.8 single-threaded Web release template."
+
+      - name: Import the project and run headless gameplay/equipment checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --headless --editor --path godot --import --quit
+          "$GODOT_BIN" --headless --path godot --quit-after 3
+
+          MATCH_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/gameplay/match_field_vertical_slice.tscn --quit-after 3 2>&1)"
+          echo "$MATCH_OUTPUT"
+          for expected in '"player_instances":22' '"helmet_instances":22' '"helmet_speedflex_instances":11' '"helmet_f7_instances":11' '"team_kit_players":22'; do
+            if ! grep -q "$expected" <<< "$MATCH_OUTPUT"; then
+              echo "The Godot match-field audit is missing $expected"
+              exit 1
+            fi
+          done
+
+          RULES_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/gameplay/football_rules_headless_test.tscn --quit-after 3 2>&1)"
+          echo "$RULES_OUTPUT"
+          grep -q "FOOTBALL RULES ENGINE AUDIT:" <<< "$RULES_OUTPUT"
+
+          CUSTOMIZATION_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/player_customization_save_test.tscn --quit-after 3 2>&1)"
+          echo "$CUSTOMIZATION_OUTPUT"
+          grep -q "PLAYER CUSTOMIZATION SAVE AUDIT:" <<< "$CUSTOMIZATION_OUTPUT"
+
+          HELMET_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/helmet_player_preview.tscn --quit-after 3 2>&1)"
+          echo "$HELMET_OUTPUT"
+          grep -q '"speedflex":true' <<< "$HELMET_OUTPUT"
+          grep -q '"f7":true' <<< "$HELMET_OUTPUT"
+
+      - name: Export gptgodot Web build
+        run: |
+          mkdir -p build/gptgodot
+          "$GODOT_BIN" --headless --path godot --export-release "gptgodot" "$GITHUB_WORKSPACE/build/gptgodot/index.html"
+          test -s build/gptgodot/index.html
+          test -s build/gptgodot/index.js
+          test -s build/gptgodot/index.wasm
+          test -s build/gptgodot/index.pck
+          python - <<'PY'
+          from pathlib import Path
+          root = Path("build/gptgodot")
+          wasm = (root / "index.wasm").read_bytes()
+          if wasm[:4] != b"\\x00asm":
+              raise SystemExit("The exported WebAssembly file has an invalid header.")
+          html = (root / "index.html").read_text()
+          for required in ("index.js", "index.wasm", "index.pck"):
+              if required not in html:
+                  raise SystemExit(f"The exported HTML shell does not reference {required}.")
+          for path in sorted(root.iterdir()):
+              if path.is_file():
+                  print(f"{path.name}: {path.stat().st_size:,} bytes")
+          print("gptgodot export structure and WebAssembly signature validated.")
+          PY
+
+      - name: Set up Chromium for real browser smoke test
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Playwright Chromium
+        run: |
+          mkdir -p "$RUNNER_TEMP/gptgodot-browser"
+          cd "$RUNNER_TEMP/gptgodot-browser"
+          npm init -y
+          npm install --no-audit --no-fund playwright
+          npx playwright install --with-deps chromium
+
+      - name: Load the exported game in Chromium
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m http.server 8000 --directory "$GITHUB_WORKSPACE/build/gptgodot" > "$RUNNER_TEMP/gptgodot-http.log" 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          sleep 2
+          cd "$RUNNER_TEMP/gptgodot-browser"
+          node - <<'JS'
+          const { chromium } = require("playwright");
+          (async () => {
+            const browserErrors = [];
+            const browser = await chromium.launch({
+              headless: true,
+              args: ["--no-sandbox", "--enable-webgl", "--use-gl=angle", "--use-angle=swiftshader"],
+            });
+            try {
+              const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+              page.on("pageerror", error => browserErrors.push(error.message));
+              page.on("console", message => {
+                if (message.type() === "error") browserErrors.push(message.text());
+              });
+              page.on("response", response => {
+                if (response.status() >= 400) browserErrors.push(`HTTP ${response.status()} ${response.url()}`);
+              });
+              const response = await page.goto("http://127.0.0.1:8000/", {
+                waitUntil: "domcontentloaded",
+                timeout: 60000,
+              });
+              if (!response || !response.ok()) throw new Error("The local Web export did not return HTTP 200.");
+              await page.locator("#status").waitFor({ state: "detached", timeout: 180000 });
+              await page.waitForTimeout(2500);
+              const canvas = await page.locator("canvas").evaluate(element => ({
+                width: element.width,
+                height: element.height,
+              }));
+              if (canvas.width < 800 || canvas.height < 450) {
+                throw new Error(`Godot canvas has an invalid size: ${canvas.width}x${canvas.height}`);
+              }
+              await page.screenshot({ path: process.env.GITHUB_WORKSPACE + "/build/gptgodot/browser-smoke.png" });
+              console.log("GPTGODOT_BROWSER_SMOKE_OK", JSON.stringify(canvas));
+              if (browserErrors.length) {
+                throw new Error("Browser reported errors:\\n" + browserErrors.join("\\n"));
+              }
+            } finally {
+              await browser.close();
+            }
+          })().catch(error => {
+            console.error(error);
+            process.exit(1);
+          });
+          JS
+
+      - name: Upload gptgodot browser screenshot and export
+        uses: actions/upload-artifact@v4
+        with:
+          name: gptgodot-browser-preview
+          path: |
+            build/gptgodot/index.html
+            build/gptgodot/index.js
+            build/gptgodot/index.wasm
+            build/gptgodot/index.pck
+            build/gptgodot/browser-smoke.png
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Check out the existing Pages site without replacing it
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: gh-pages
+          fetch-depth: 0
+
+      - name: Publish only the gptgodot folder
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p gh-pages/gptgodot
+          rsync -a --delete build/gptgodot/ gh-pages/gptgodot/
+          touch gh-pages/.nojekyll
+          cd gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add gptgodot
+          if git diff --cached --quiet; then
+            echo "The published gptgodot build is already current."
+          else
+            git commit -m "Publish gptgodot Godot Web preview"
+            git push origin HEAD:gh-pages
+          fi
+          echo "Preview URL: https://jtfresh90.github.io/gridiron-legends/gptgodot/"
