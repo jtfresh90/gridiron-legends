@@ -1,17 +1,15 @@
 extends RefCounted
-## Original Gridiron Legends helmet equipment for the Godot player rig.
+## Original Gridiron Legends SpeedFlex 54 and F7 54 equipment for the player rig.
 ##
-## The unmodified FBX files are used directly. The helmet root is mounted at
-## the player's Mixamo head bone; source mesh geometry and material slots are
-## not replaced, decimated, or procedurally rebuilt.
+## The unmodified FBX meshes are attached to mixamorigHead. Appearance changes
+## are material overrides only: source geometry, UVs, mesh surfaces, and fit are
+## preserved.
 
 const HEAD_BONE_NAME := "mixamorigHead"
 const ATTACHMENT_NAME := "HelmetAttachment"
 const MODEL_NODE_NAME := "HelmetModel"
 
 const HELMET_DEFINITIONS: Dictionary = {
-	# Fit values align each unmodified source FBX to the original player GLB's
-	# mixamorigHead -> mixamorigHeadTop_End span. FBX geometry stays untouched.
 	"speedflex": {
 		"label": "SpeedFlex 54",
 		"path": "res://assets/equipment/helmets/fbx/helmet_speedflex54.fbx",
@@ -26,6 +24,15 @@ const HELMET_DEFINITIONS: Dictionary = {
 	},
 }
 
+const VISOR_TINTS: Array[Dictionary] = [
+	{"label": "Clear", "color": "#dfeaf2", "opacity": 0.20},
+	{"label": "Smoke", "color": "#3a4048", "opacity": 0.62},
+	{"label": "Dark", "color": "#0b0e14", "opacity": 0.90},
+	{"label": "Gold", "color": "#d4a017", "opacity": 0.60},
+	{"label": "Blue mirror", "color": "#3a7bd5", "opacity": 0.60},
+	{"label": "Team colour", "color": "", "opacity": 0.60},
+]
+
 
 static func available_helmets() -> Array[Dictionary]:
 	return [
@@ -34,7 +41,22 @@ static func available_helmets() -> Array[Dictionary]:
 	]
 
 
-static func attach_to_player(player: Node, helmet_id: String) -> Dictionary:
+static func default_options(helmet_id: String, team_color: String = "#2457a6") -> Dictionary:
+	var safe_team_color := team_color if Color.html_is_valid(team_color) else "#2457a6"
+	return {
+		"shell_color": safe_team_color,
+		"facemask_color": "#dddddd",
+		"visor_enabled": helmet_id == "f7",
+		"visor_tint": 1,
+		"shell_finish": 0,
+		"facemask_finish": 0,
+		"chinstrap_color": "#1b1d21",
+		"front_bumper_color": "#c8ccd2",
+		"back_bumper_color": "#c8ccd2",
+	}
+
+
+static func attach_to_player(player: Node, helmet_id: String, options: Dictionary = {}) -> Dictionary:
 	if player == null:
 		return {"ok": false, "error": "Player root is null."}
 	if not HELMET_DEFINITIONS.has(helmet_id):
@@ -43,7 +65,6 @@ static func attach_to_player(player: Node, helmet_id: String) -> Dictionary:
 	var skeleton := _find_player_skeleton(player)
 	if skeleton == null:
 		return {"ok": false, "error": "Player has no Skeleton3D."}
-
 	if skeleton.find_bone(HEAD_BONE_NAME) < 0:
 		return {"ok": false, "error": "Player skeleton is missing bone %s." % HEAD_BONE_NAME}
 
@@ -62,7 +83,6 @@ static func attach_to_player(player: Node, helmet_id: String) -> Dictionary:
 		return {"ok": false, "error": "Imported helmet root is not Node3D: %s" % helmet_path}
 
 	var embedded_helmet_hidden := _hide_embedded_headgear(player)
-
 	var attachment := skeleton.get_node_or_null(ATTACHMENT_NAME) as BoneAttachment3D
 	if attachment == null:
 		attachment = BoneAttachment3D.new()
@@ -73,7 +93,7 @@ static func attach_to_player(player: Node, helmet_id: String) -> Dictionary:
 	else:
 		attachment.bone_name = HEAD_BONE_NAME
 
-	# Re-selecting an option replaces the old helmet without accumulating nodes.
+	# Re-selecting an option replaces the old helmet instead of accumulating meshes.
 	for old_child in attachment.get_children():
 		attachment.remove_child(old_child)
 		old_child.queue_free()
@@ -89,6 +109,7 @@ static func attach_to_player(player: Node, helmet_id: String) -> Dictionary:
 	)
 	attachment.add_child(helmet_node)
 
+	var appearance := apply_appearance(helmet_node, helmet_id, options)
 	return {
 		"ok": true,
 		"helmet_id": helmet_id,
@@ -98,7 +119,140 @@ static func attach_to_player(player: Node, helmet_id: String) -> Dictionary:
 		"attachment": attachment,
 		"model": helmet_root,
 		"asset_path": helmet_path,
+		"appearance": appearance,
 	}
+
+
+static func apply_appearance(helmet_root: Node3D, helmet_id: String, requested_options: Dictionary = {}) -> Dictionary:
+	var options := default_options(helmet_id)
+	for key in requested_options:
+		options[key] = requested_options[key]
+
+	var shell_color := Color.from_string(String(options.get("shell_color", "#2457a6")), Color("#2457a6"))
+	var facemask_color := Color.from_string(String(options.get("facemask_color", "#dddddd")), Color("#dddddd"))
+	var chinstrap_color := Color.from_string(String(options.get("chinstrap_color", "#1b1d21")), Color("#1b1d21"))
+	var front_bumper_color := Color.from_string(String(options.get("front_bumper_color", "#c8ccd2")), Color("#c8ccd2"))
+	var back_bumper_color := Color.from_string(String(options.get("back_bumper_color", "#c8ccd2")), Color("#c8ccd2"))
+	var visor_enabled := bool(options.get("visor_enabled", helmet_id == "f7"))
+	var visor_tint_index := clampi(int(options.get("visor_tint", 1)), 0, VISOR_TINTS.size() - 1)
+	var visor_tint: Dictionary = VISOR_TINTS[visor_tint_index]
+	var visor_color_string := String(visor_tint.get("color", ""))
+	if visor_color_string.is_empty():
+		visor_color_string = String(options.get("shell_color", "#2457a6"))
+	var visor_color := Color.from_string(visor_color_string, shell_color)
+	var visor_opacity := float(visor_tint.get("opacity", 0.62))
+
+	var counts := {
+		"shell_surfaces": 0,
+		"facemask_surfaces": 0,
+		"visor_surfaces": 0,
+		"chinstrap_surfaces": 0,
+		"front_bumper_surfaces": 0,
+		"back_bumper_surfaces": 0,
+		"visor_hidden_meshes": 0,
+		"unclassified_surfaces": 0,
+	}
+
+	for mesh_variant in helmet_root.find_children("*", "MeshInstance3D", true, false):
+		var mesh_instance := mesh_variant as MeshInstance3D
+		if mesh_instance == null or mesh_instance.mesh == null:
+			continue
+		var node_category := _classify_part(helmet_id, mesh_instance.name, "", "")
+		if node_category == "visor" and not visor_enabled:
+			mesh_instance.visible = false
+			counts["visor_hidden_meshes"] += 1
+			continue
+
+		for surface_index in range(mesh_instance.mesh.get_surface_count()):
+			var original := mesh_instance.get_active_material(surface_index) as StandardMaterial3D
+			if original == null:
+				counts["unclassified_surfaces"] += 1
+				continue
+			var surface_name: String = mesh_instance.mesh.surface_get_name(surface_index)
+			var category := _classify_part(helmet_id, mesh_instance.name, original.resource_name, surface_name)
+			var replacement := original.duplicate() as StandardMaterial3D
+
+			match category:
+				"shell":
+					replacement.albedo_color = shell_color
+					_apply_finish(replacement, int(options.get("shell_finish", 0)))
+					counts["shell_surfaces"] += 1
+				"facemask":
+					replacement.albedo_color = facemask_color
+					_apply_finish(replacement, int(options.get("facemask_finish", 0)))
+					counts["facemask_surfaces"] += 1
+				"visor":
+					if not visor_enabled:
+						replacement.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+						replacement.albedo_color = Color(visor_color.r, visor_color.g, visor_color.b, 0.0)
+						replacement.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+					else:
+						replacement.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+						replacement.albedo_color = Color(visor_color.r, visor_color.g, visor_color.b, visor_opacity)
+						replacement.roughness = 0.12
+						replacement.metallic = 0.35
+						replacement.metallic_specular = 0.85
+						replacement.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+					counts["visor_surfaces"] += 1
+				"chinstrap":
+					replacement.albedo_color = chinstrap_color
+					replacement.roughness = 0.82
+					replacement.metallic = 0.0
+					counts["chinstrap_surfaces"] += 1
+				"front_bumper":
+					replacement.albedo_color = front_bumper_color
+					replacement.roughness = 0.78
+					counts["front_bumper_surfaces"] += 1
+				"back_bumper":
+					replacement.albedo_color = back_bumper_color
+					replacement.roughness = 0.78
+					counts["back_bumper_surfaces"] += 1
+				_:
+					counts["unclassified_surfaces"] += 1
+					continue
+
+			replacement.cull_mode = BaseMaterial3D.CULL_DISABLED
+			mesh_instance.set_surface_override_material(surface_index, replacement)
+
+	return counts
+
+
+static func _classify_part(helmet_id: String, mesh_name: String, material_name: String, surface_name: String) -> String:
+	var node := mesh_name.to_lower()
+	var material := material_name.to_lower()
+	var surface := surface_name.to_lower()
+	var source := node + " " + material + " " + surface
+
+	# These names mirror the original Gridiron Legends FBX material/mesh map.
+	if source.contains("helmetvisor_") or (helmet_id == "f7" and source.contains("mask_mount")):
+		return "visor"
+	if source.contains("helmetshell"):
+		return "shell"
+	if source.contains("helmetfacemask"):
+		return "facemask"
+	if source.contains("chinstrap"):
+		return "chinstrap"
+	if source.contains("front_bumper") or source.contains("bumper_front"):
+		return "front_bumper"
+	if source.contains("back_bumper") or source.contains("bumper_back"):
+		return "back_bumper"
+	return "other"
+
+
+static func _apply_finish(material: StandardMaterial3D, finish: int) -> void:
+	match clampi(finish, 0, 2):
+		1: # Matte
+			material.roughness = 0.82
+			material.metallic = 0.0
+			material.metallic_specular = 0.25
+		2: # Chrome
+			material.roughness = 0.16
+			material.metallic = 0.92
+			material.metallic_specular = 1.0
+		_: # Glossy
+			material.roughness = 0.24
+			material.metallic = 0.12
+			material.metallic_specular = 0.65
 
 
 static func _find_player_skeleton(player: Node) -> Skeleton3D:
@@ -108,6 +262,7 @@ static func _find_player_skeleton(player: Node) -> Skeleton3D:
 	if skeleton_nodes.is_empty():
 		return null
 	return skeleton_nodes[0] as Skeleton3D
+
 
 static func _hide_embedded_headgear(player: Node) -> bool:
 	# The imported player GLB has its old generic shell/mask as a separate
