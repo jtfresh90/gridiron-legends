@@ -1,6 +1,7 @@
 extends Node3D
 
 const RulesEngine = preload("res://scripts/gameplay/football_rules_engine.gd")
+const PlayerAppearance = preload("res://scripts/players/player_appearance.gd")
 const PLAYER_SCENE_PATH := "res://assets/characters/player.glb"
 
 var _rules := RulesEngine.new()
@@ -14,6 +15,8 @@ var _player_instance_count: int = 0
 var _helmet_instance_count: int = 0
 var _helmet_speedflex_count: int = 0
 var _helmet_f7_count: int = 0
+var _team_kit_player_count: int = 0
+var _team_kit_surface_count: int = 0
 
 
 func _ready() -> void:
@@ -30,6 +33,8 @@ func _ready() -> void:
 		"helmet_instances": _helmet_instance_count,
 		"helmet_speedflex_instances": _helmet_speedflex_count,
 		"helmet_f7_instances": _helmet_f7_count,
+		"team_kit_players": _team_kit_player_count,
+		"team_kit_surfaces": _team_kit_surface_count,
 		"player_slots_per_side": 11,
 		"rule_preset": "pro",
 	}))
@@ -77,7 +82,7 @@ func _build_field() -> void:
 
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-55.0, -25.0, 0.0)
-	light.light_energy = 1.1
+	light.light_energy = 0.72
 	light.shadow_enabled = true
 	add_child(light)
 
@@ -87,7 +92,7 @@ func _build_field() -> void:
 	environment.background_color = Color(0.025, 0.04, 0.055)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color(0.72, 0.76, 0.82)
-	environment.ambient_light_energy = 0.5
+	environment.ambient_light_energy = 0.35
 	environment_node.environment = environment
 	add_child(environment_node)
 
@@ -122,6 +127,17 @@ func _build_full_lineups() -> void:
 			if index >= 11:
 				actor.rotation.y = PI
 			add_child(actor)
+			var is_home_side := index < 11
+			var appearance_result: Dictionary = PlayerAppearance.apply_team_kit(actor, is_home_side)
+			if bool(appearance_result.get("ok", false)):
+				_team_kit_player_count += 1
+				_team_kit_surface_count += (
+					int(appearance_result.get("jersey_surfaces", 0))
+					+ int(appearance_result.get("pants_surfaces", 0))
+					+ int(appearance_result.get("body_texture_surfaces", 0))
+				)
+			else:
+				push_error("Could not apply original player kit materials to %s: %s" % [actor.name, appearance_result.get("error", "unknown appearance error")])
 			var side_id := "home" if index < 11 else "away"
 			var player_id := "match.%s.player.%02d" % [side_id, index % 11 + 1]
 			var default_helmet_id := "speedflex" if index < 11 else "f7"

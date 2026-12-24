@@ -43,7 +43,7 @@ static func attach_cap(actor_root: Node3D, color: Color) -> Dictionary:
 	attachment.add_child(cap_root)
 	cap_root.scale = CAP_SCALE / actor_scale
 	cap_root.position = CAP_WORLD_OFFSET / actor_scale
-	cap_root.rotation.y = PI
+	cap_root.rotation.y = 0.0
 
 	var mesh_count := 0
 	var triangle_count := 0
@@ -61,8 +61,8 @@ static func attach_cap(actor_root: Node3D, color: Color) -> Dictionary:
 		material.roughness = 0.84
 		material.cull_mode = BaseMaterial3D.CULL_DISABLED
 		mesh_instance.material_override = material
-		# The source web cap geometry offsets the bill/crown along local Z by
-		# -0.165 before its final 180-degree head-facing rotation.
+		# The source web cap geometry is flipped before the final 180-degree
+		# head-facing rotation; those rotations cancel. Preserve its +Z offset.
 		mesh_instance.position.z += SOURCE_GEOMETRY_Z_OFFSET
 
 	if mesh_count == 0:

@@ -92,7 +92,7 @@ func _build_environment() -> void:
 
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-34.0, -24.0, 0.0)
-	light.light_energy = 1.25
+	light.light_energy = 0.56
 	light.shadow_enabled = true
 	add_child(light)
 
