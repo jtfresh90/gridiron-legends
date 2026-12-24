@@ -32,7 +32,7 @@ func _ready() -> void:
 			var skeleton := skeleton_variant as Skeleton3D
 			if skeleton != null:
 				skeleton.force_update_all_bone_transforms()
-		var audit := _audit_equipment(actor, String(row["helmet_id"]))
+		var audit := _audit_equipment(actor, String(row["helmet_id"]), row.get("fit_alignment", {}))
 		audit["player"] = actor
 		_result_rows[row_index] = audit
 
@@ -80,10 +80,11 @@ func _add_equipped_player(player_scene: PackedScene, helmet_id: String, actor_na
 		"helmet_id": helmet_id,
 		"player": actor,
 		"appearance": appearance,
+		"fit_alignment": attach_result.get("fit_alignment", {}),
 	})
 
 
-func _audit_equipment(player: Node3D, helmet_id: String) -> Dictionary:
+func _audit_equipment(player: Node3D, helmet_id: String, fit_alignment: Dictionary) -> Dictionary:
 	var skeleton_nodes := player.find_children("*", "Skeleton3D", true, false)
 	if skeleton_nodes.is_empty():
 		return {"helmet_id": helmet_id, "ok": false, "error": "No player skeleton after instantiation."}
@@ -134,11 +135,15 @@ func _audit_equipment(player: Node3D, helmet_id: String) -> Dictionary:
 	var fit_error := 999999.0
 	if head_top_index >= 0 and has_bounds:
 		fit_error = combined_bounds.get_center().distance_to(head_center_position)
+	var shell_center_error := 999999.0
+	if shell_part_found:
+		shell_center_error = shell_center_player_local.distance_to(head_center_position)
 
 	# Log actual per-part centers in player space. The aggregate helmet center
 	# alone can hide a shell/facemask offset because those parts have different
 	# vertical extents and pivots in the source FBX.
-	var helmet_parts: Array[Dictionary] = []
+	var shell_center_player_local := Vector3.ZERO
+	var shell_part_found := false
 	for mesh_variant in mesh_nodes:
 		var part := mesh_variant as MeshInstance3D
 		if part == null or part.mesh == null:
@@ -148,26 +153,9 @@ func _audit_equipment(player: Node3D, helmet_id: String) -> Dictionary:
 		for corner_index in range(8):
 			part_points.append(player_inverse * part.global_transform * part_bounds.get_endpoint(corner_index))
 		var part_box := _bounds_from_points(part_points)
-		helmet_parts.append({
-			"name": part.name,
-			"center": part_box.get_center(),
-			"size": part_box.size,
-		})
-	var player_parts: Array[Dictionary] = []
-	for mesh_variant in player.find_children("*", "MeshInstance3D", true, false):
-		var part := mesh_variant as MeshInstance3D
-		if part == null or part.mesh == null or part == helmet_root:
-			continue
-		var part_bounds := part.get_aabb()
-		var part_points: Array[Vector3] = []
-		for corner_index in range(8):
-			part_points.append(player_inverse * part.global_transform * part_bounds.get_endpoint(corner_index))
-		var part_box := _bounds_from_points(part_points)
-		player_parts.append({
-			"name": part.name,
-			"center": part_box.get_center(),
-			"size": part_box.size,
-		})
+		if part.name.to_lower().contains("playerhelmetshell"):
+			shell_center_player_local = part_box.get_center()
+			shell_part_found = true
 
 	var embedded_headgear := player.find_child("covers", true, false)
 	var embedded_headgear_hidden := (
@@ -182,9 +170,11 @@ func _audit_equipment(player: Node3D, helmet_id: String) -> Dictionary:
 		and bounds_size.length_squared() > 0.000001
 		and embedded_headgear_hidden
 		and fit_error < 12.0
+		and shell_part_found
+		and shell_center_error < 0.5
 	)
 	if not valid_geometry:
-		_failures.append("%s: helmet geometry/materials, replacement of embedded headgear, or head fit failed (fit_error=%.3f)." % [helmet_id, fit_error])
+		_failures.append("%s: helmet geometry/materials, replacement of embedded headgear, or shell/head alignment failed (fit_error=%.3f, shell_center_error=%.3f)." % [helmet_id, fit_error, shell_center_error])
 
 	return {
 		"helmet_id": helmet_id,
@@ -194,13 +184,15 @@ func _audit_equipment(player: Node3D, helmet_id: String) -> Dictionary:
 		"surfaces": surface_count,
 		"surfaces_with_materials": material_surface_count,
 		"fit_error": fit_error,
+		"shell_center_error": shell_center_error,
+		"shell_center_player_local": shell_center_player_local,
+		"fit_alignment": fit_alignment,
 		"embedded_headgear_hidden": embedded_headgear_hidden,
 		"bounds_size_player_local": [bounds_size.x, bounds_size.y, bounds_size.z],
 		"bounds_center_player_local": combined_bounds.get_center() if has_bounds else Vector3.ZERO,
 		"head_bone_position_player_local": head_bone_position,
 		"head_top_position_player_local": head_top_position,
 		"head_center_position_player_local": head_center_position,
-		"helmet_root_position_player_local": player_inverse * helmet_root.global_transform.origin,
 		"helmet_parts_player_local": helmet_parts,
 		"player_parts_player_local": player_parts,
 	}

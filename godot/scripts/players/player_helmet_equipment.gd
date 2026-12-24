@@ -109,6 +109,15 @@ static func attach_to_player(player: Node, helmet_id: String, options: Dictionar
 	)
 	attachment.add_child(helmet_node)
 
+	var fit_alignment := _align_shell_to_head_center(skeleton, helmet_node)
+	if not bool(fit_alignment.get("ok", false)):
+		attachment.remove_child(helmet_node)
+		helmet_node.queue_free()
+		return {
+			"ok": false,
+			"error": String(fit_alignment.get("error", "Could not align original helmet shell to player head.")),
+		}
+
 	var appearance := apply_appearance(helmet_node, helmet_id, options)
 	return {
 		"ok": true,
@@ -119,7 +128,56 @@ static func attach_to_player(player: Node, helmet_id: String, options: Dictionar
 		"attachment": attachment,
 		"model": helmet_root,
 		"asset_path": helmet_path,
+		"fit_alignment": fit_alignment,
 		"appearance": appearance,
+	}
+
+
+static func _align_shell_to_head_center(skeleton: Skeleton3D, helmet_root: Node3D) -> Dictionary:
+	# Keep the source FBX geometry intact. Only translate the imported helmet
+	# root so its actual shell bounds are centered on the player's head landmarks.
+	skeleton.force_update_all_bone_transforms()
+	var head_index := skeleton.find_bone(HEAD_BONE_NAME)
+	var head_top_index := skeleton.find_bone("mixamorigHeadTop_End")
+	if head_index < 0 or head_top_index < 0:
+		return {"ok": false, "error": "Player rig is missing head alignment landmarks."}
+
+	var head_pose: Transform3D = skeleton.get_bone_global_pose(head_index)
+	var head_top_pose: Transform3D = skeleton.get_bone_global_pose(head_top_index)
+	var head_center_skeleton := head_pose.origin.lerp(head_top_pose.origin, 0.5)
+	var target_center_attachment := head_pose.affine_inverse() * head_center_skeleton
+
+	var shell_mesh: MeshInstance3D
+	for mesh_variant in helmet_root.find_children("*", "MeshInstance3D", true, false):
+		var candidate := mesh_variant as MeshInstance3D
+		if candidate != null and candidate.mesh != null and candidate.name.to_lower().contains("playerhelmetshell"):
+			shell_mesh = candidate
+			break
+	if shell_mesh == null:
+		return {"ok": false, "error": "Original helmet FBX has no identifiable shell mesh."}
+
+	# Compose the source mesh's nested transforms up to the helmet root. This
+	# avoids depending on stale global transforms before the first rendered frame.
+	var shell_to_root := Transform3D.IDENTITY
+	var cursor: Node3D = shell_mesh
+	while cursor != helmet_root:
+		shell_to_root = cursor.transform * shell_to_root
+		cursor = cursor.get_parent() as Node3D
+		if cursor == null:
+			return {"ok": false, "error": "Helmet shell is not a descendant of the imported helmet root."}
+
+	var shell_center_root := shell_to_root * shell_mesh.get_aabb().get_center()
+	var shell_center_attachment := helmet_root.transform * shell_center_root
+	var correction := target_center_attachment - shell_center_attachment
+	helmet_root.position += correction
+	helmet_root.force_update_transform()
+
+	return {
+		"ok": true,
+		"shell_mesh": shell_mesh.name,
+		"correction_attachment_local": correction,
+		"target_head_center_attachment_local": target_center_attachment,
+		"shell_center_before_attachment_local": shell_center_attachment,
 	}
 
 
