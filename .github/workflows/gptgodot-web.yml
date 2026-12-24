@@ -108,6 +108,7 @@ jobs:
           CUSTOMIZATION_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/player_customization_save_test.tscn --quit-after 3 2>&1)"
           echo "$CUSTOMIZATION_OUTPUT"
           grep -q "PLAYER CUSTOMIZATION SAVE AUDIT:" <<< "$CUSTOMIZATION_OUTPUT"
+          grep -q '"chinstrap_color_saved":true' <<< "$CUSTOMIZATION_OUTPUT"
 
           HELMET_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/helmet_player_preview.tscn --quit-after 3 2>&1)"
           echo "$HELMET_OUTPUT"
@@ -237,6 +238,15 @@ jobs:
               await page.screenshot({ path: process.env.GITHUB_WORKSPACE + "/build/gptgodot/player-equipment-editor-browser.png" });
               console.log("GPTGODOT_PLAYER_EQUIPMENT_EDITOR_BROWSER_CAPTURED");
 
+              // Switch the actual Godot editor to the F7 so the separately
+              // imported chinstrap mesh and enabled tint control are visible.
+              await page.mouse.click(1340, 236);
+              await page.keyboard.press("ArrowDown");
+              await page.keyboard.press("Enter");
+              await page.waitForTimeout(1800);
+              await page.screenshot({ path: process.env.GITHUB_WORKSPACE + "/build/gptgodot/player-equipment-editor-f7-browser.png" });
+              console.log("GPTGODOT_PLAYER_EQUIPMENT_EDITOR_F7_BROWSER_CAPTURED");
+
               if (browserErrors.length) {
                 throw new Error("Browser reported errors:\\n" + browserErrors.join("\\n"));
               }
@@ -262,6 +272,7 @@ jobs:
             build/gptgodot/match-field-browser.png
             build/gptgodot/helmet-preview-browser.png
             build/gptgodot/player-equipment-editor-browser.png
+            build/gptgodot/player-equipment-editor-f7-browser.png
           if-no-files-found: error
           retention-days: 30
 

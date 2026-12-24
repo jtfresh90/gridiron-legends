@@ -28,7 +28,7 @@ func _run() -> void:
 		"visor_tint": 2,
 		"shell_finish": 1,
 		"facemask_finish": 2,
-		"chinstrap_color": "#1b1d21",
+		"chinstrap_color": "#e0b34a",
 	}
 	var customize_result: Dictionary = service.set_helmet_customization("player.home.qb", "f7", custom_options, null, false)
 	_assert(bool(customize_result.get("ok", false)), "save validated per-player helmet appearance in memory")
@@ -57,6 +57,7 @@ func _run() -> void:
 	_assert(bool((stored_options as Dictionary).get("visor_enabled", false)), "saved visor toggle survives reload")
 	service.load_equipment(TEST_SLOT)
 	_assert(service.get_helmet_options("player.home.qb").get("facemask_color") == "#abcdef", "service restores per-player facemask colour")
+	_assert(service.get_helmet_options("player.home.qb").get("chinstrap_color") == "#e0b34a", "service restores per-player chinstrap colour")
 	SaveSystem.delete_slot(TEST_SLOT)
 	if _failed:
 		print("PLAYER CUSTOMIZATION SAVE AUDIT FAILED")
@@ -67,6 +68,7 @@ func _run() -> void:
 		"helmet_choice_saved": true,
 		"shell_and_facemask_colours_saved": true,
 		"visor_options_saved": true,
+		"chinstrap_color_saved": true,
 		"helmet_switch_preserves_options": true,
 		"existing_payload_preserved": true,
 		"invalid_ids_and_colours_rejected": true
