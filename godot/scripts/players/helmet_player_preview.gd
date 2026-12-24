@@ -224,6 +224,9 @@ func _print_audit() -> void:
 
 
 func _capture_review_screenshot() -> void:
+	if DisplayServer.get_name() == "headless":
+		print("HELMET PREVIEW SCREENSHOT SKIPPED: the headless display server has no rendering surface.")
+		return
 	var directory := OS.get_environment("GL_SCREENSHOT_DIR")
 	if directory.is_empty():
 		directory = ProjectSettings.globalize_path("res://screenshots")
