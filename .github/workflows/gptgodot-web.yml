@@ -54,6 +54,12 @@ jobs:
           echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
           "$GODOT_BIN" --version
 
+      - name: Cache Godot 4.8 single-threaded Web export template
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates/4.8.stable/web_nothreads_release.zip
+          key: godot-4.8-stable-web-nothreads-release
+
       - name: Install matching single-threaded Web export template
         run: |
           curl --fail --location --retry 3 --silent --show-error \
@@ -114,7 +120,7 @@ jobs:
           from pathlib import Path
           root = Path("build/gptgodot")
           wasm = (root / "index.wasm").read_bytes()
-          if wasm[:4] != b"\\x00asm":
+          if wasm[:4] != bytes((0, 97, 115, 109)):
               raise SystemExit("The exported WebAssembly file has an invalid header.")
           html = (root / "index.html").read_text()
           for required in ("index.js", "index.wasm", "index.pck"):
