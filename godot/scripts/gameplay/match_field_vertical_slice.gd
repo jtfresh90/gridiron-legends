@@ -285,9 +285,11 @@ func _capture_review_screenshot() -> void:
 	if camera == null:
 		push_error("Match camera missing during close-up visual capture.")
 		return
-	camera.position = Vector3(0.0, 19.0, 24.0)
-	camera.look_at(Vector3(0.0, 0.5, 0.0), Vector3.UP)
-	camera.fov = 48.0
+	# A lower, tighter sideline angle makes individual full-quality players
+	# legible while retaining the complete 22-player formation in frame.
+	camera.position = Vector3(0.0, 11.5, 13.5)
+	camera.look_at(Vector3(0.0, 0.65, 0.0), Vector3.UP)
+	camera.fov = 38.0
 	await get_tree().process_frame
 	await get_tree().process_frame
 	image = get_viewport().get_texture().get_image()
