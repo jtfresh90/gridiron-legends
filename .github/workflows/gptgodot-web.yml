@@ -187,6 +187,24 @@ jobs:
               }
               await page.screenshot({ path: process.env.GITHUB_WORKSPACE + "/build/gptgodot/browser-smoke.png" });
               console.log("GPTGODOT_BROWSER_SMOKE_OK", JSON.stringify(canvas));
+
+              // Exercise the actual Godot field scene in Chromium. The UI is
+              // drawn into the WebGL canvas, so use the verified 1600x900
+              // button position from the main-menu browser capture.
+              await page.mouse.click(150, 173);
+              await page.waitForTimeout(3500);
+              await page.screenshot({ path: process.env.GITHUB_WORKSPACE + "/build/gptgodot/match-field-browser.png" });
+              console.log("GPTGODOT_MATCH_FIELD_BROWSER_CAPTURED");
+
+              // Reload into the main menu, then exercise original helmet preview.
+              await page.reload({ waitUntil: "domcontentloaded", timeout: 60000 });
+              await page.locator("#status").waitFor({ state: "detached", timeout: 180000 });
+              await page.waitForTimeout(1500);
+              await page.mouse.click(400, 173);
+              await page.waitForTimeout(3500);
+              await page.screenshot({ path: process.env.GITHUB_WORKSPACE + "/build/gptgodot/helmet-preview-browser.png" });
+              console.log("GPTGODOT_HELMET_PREVIEW_BROWSER_CAPTURED");
+
               if (browserErrors.length) {
                 throw new Error("Browser reported errors:\\n" + browserErrors.join("\\n"));
               }
@@ -209,6 +227,8 @@ jobs:
             build/gptgodot/index.wasm
             build/gptgodot/index.pck
             build/gptgodot/browser-smoke.png
+            build/gptgodot/match-field-browser.png
+            build/gptgodot/helmet-preview-browser.png
           if-no-files-found: error
           retention-days: 30
 
