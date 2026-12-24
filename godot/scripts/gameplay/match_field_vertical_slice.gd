@@ -291,6 +291,9 @@ func _add_box(label: String, size: Vector3, position: Vector3, material: Materia
 
 
 func _capture_review_screenshot() -> void:
+	if DisplayServer.get_name() == "headless":
+		print("MATCH FIELD SCREENSHOT SKIPPED: the headless display server has no rendering surface.")
+		return
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var directory := OS.get_environment("GL_SCREENSHOT_DIR")
