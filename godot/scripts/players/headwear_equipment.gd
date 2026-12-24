@@ -1,9 +1,9 @@
 extends RefCounted
-## Attaches the original Fab cap mesh to a character's head bone.
+## Attaches the original Fab cap mesh to a Renderpeople or Mixamo head bone.
 ## The imported cap geometry remains full resolution; only its transform/material change.
 
 const CAP_SCENE_PATH := "res://assets/equipment/caps/fab_cap.glb"
-const PLAYER_HEAD_BONE := "mixamorigHead"
+const HEAD_BONE_CANDIDATES: Array[String] = ["mixamorigHead", "head"]
 const CAP_SCALE := Vector3(0.37, 0.33, 0.375)
 const CAP_WORLD_OFFSET := Vector3(0.0, 0.06, 0.04)
 const SOURCE_GEOMETRY_Z_OFFSET := 0.165
@@ -22,9 +22,15 @@ static func attach_cap(actor_root: Node3D, color: Color) -> Dictionary:
 	if skeletons.is_empty():
 		return {"ok": false, "error": "Character has no Skeleton3D."}
 	var skeleton := skeletons[0] as Skeleton3D
-	var head_index := skeleton.find_bone(PLAYER_HEAD_BONE)
+	var head_bone := ""
+	var head_index := -1
+	for candidate in HEAD_BONE_CANDIDATES:
+		head_index = skeleton.find_bone(candidate)
+		if head_index >= 0:
+			head_bone = candidate
+			break
 	if head_index < 0:
-		return {"ok": false, "error": "Character skeleton has no %s bone." % PLAYER_HEAD_BONE}
+		return {"ok": false, "error": "Character skeleton has no supported head bone (%s)." % ", ".join(HEAD_BONE_CANDIDATES)}
 
 	var actor_scale := skeleton.global_transform.basis.get_scale().x
 	if actor_scale <= 0.000001:
@@ -32,7 +38,7 @@ static func attach_cap(actor_root: Node3D, color: Color) -> Dictionary:
 
 	var attachment := BoneAttachment3D.new()
 	attachment.name = "OriginalFabCapAttachment"
-	attachment.bone_name = PLAYER_HEAD_BONE
+	attachment.bone_name = head_bone
 	skeleton.add_child(attachment)
 
 	var cap_root := cap_scene.instantiate() as Node3D
@@ -61,8 +67,8 @@ static func attach_cap(actor_root: Node3D, color: Color) -> Dictionary:
 		material.roughness = 0.84
 		material.cull_mode = BaseMaterial3D.CULL_DISABLED
 		mesh_instance.material_override = material
-		# The source web cap geometry is flipped before the final 180-degree
-		# head-facing rotation; those rotations cancel. Preserve its +Z offset.
+		# Source cap geometry is flipped before a final 180-degree head-facing
+		# rotation; those rotations cancel in the original web implementation.
 		mesh_instance.position.z += SOURCE_GEOMETRY_Z_OFFSET
 
 	if mesh_count == 0:
@@ -71,7 +77,8 @@ static func attach_cap(actor_root: Node3D, color: Color) -> Dictionary:
 
 	return {
 		"ok": true,
-		"bone": PLAYER_HEAD_BONE,
+		"bone": head_bone,
+		"bone_index": head_index,
 		"mesh_nodes": mesh_count,
 		"triangles": triangle_count,
 		"actor_scale": actor_scale,

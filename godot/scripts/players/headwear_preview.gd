@@ -1,22 +1,31 @@
 extends Node3D
 
+const ScreenshotCapture = preload("res://scripts/presentation/screenshot_capture.gd")
 const PreviewFraming = preload("res://scripts/presentation/preview_framing.gd")
 const HeadwearEquipment = preload("res://scripts/players/headwear_equipment.gd")
-const PLAYER_MODEL_PATH := "res://assets/characters/player.glb"
+
+const ACTORS: Array[Dictionary] = [
+	{
+		"name": "RefereeEric",
+		"model": "res://assets/commentators/rp_eric.glb",
+		"diffuse": "res://assets/commentators/rp_eric_dif.jpg",
+		"color": Color("#f2f2f2"),
+	},
+	{
+		"name": "CoachManuel",
+		"model": "res://assets/characters/sideline/manuel.glb",
+		"diffuse": "res://assets/characters/sideline/manuel_dif.jpg",
+		"color": Color("#1d2e49"),
+	},
+]
 
 var _failures: Array[String] = []
 
 
 func _ready() -> void:
 	PreviewFraming.setup_preview_environment(self)
-	var packed := load(PLAYER_MODEL_PATH) as PackedScene
-	if packed == null:
-		push_error("Could not load the original full-quality player for the headwear preview.")
-		get_tree().quit(1)
-		return
-
-	_add_cap_player(packed, "RefereeWhiteCap", Vector3(-0.8, 0.0, 0.0), Color("#f2f2f2"))
-	_add_cap_player(packed, "StaffNavyCap", Vector3(0.8, 0.0, 0.0), Color("#1d2e49"))
+	for actor_index in range(ACTORS.size()):
+		_add_renderpeople_cap(ACTORS[actor_index], actor_index)
 	_build_environment()
 	_build_labels()
 	await get_tree().process_frame
@@ -29,53 +38,88 @@ func _ready() -> void:
 	_capture_screenshot()
 
 
-func _add_cap_player(packed: PackedScene, actor_name: String, actor_position: Vector3, color: Color) -> void:
+func _add_renderpeople_cap(actor_data: Dictionary, actor_index: int) -> void:
+	var actor_name := String(actor_data["name"])
+	var model_path := String(actor_data["model"])
+	if not ResourceLoader.exists(model_path):
+		_failures.append("%s: original Renderpeople model is missing: %s" % [actor_name, model_path])
+		return
+	var packed := load(model_path) as PackedScene
+	if packed == null:
+		_failures.append("%s: Godot could not import the original Renderpeople model." % actor_name)
+		return
+
 	var actor := packed.instantiate() as Node3D
 	if actor == null:
-		_failures.append("%s: original player scene root is not Node3D." % actor_name)
+		_failures.append("%s: original Renderpeople scene root is not Node3D." % actor_name)
 		return
 	actor.name = actor_name
 	actor.scale = Vector3.ONE * 0.009
-	actor.position = actor_position
+	actor.position = Vector3(-0.8 if actor_index == 0 else 0.8, 0.0, 0.0)
 	add_child(actor)
-	var embedded_headgear := actor.find_child("covers", true, false)
-	if embedded_headgear is VisualInstance3D:
-		(embedded_headgear as VisualInstance3D).visible = false
-	var result: Dictionary = HeadwearEquipment.attach_cap(actor, color)
+
+	var orientation_audit := PreviewFraming.orient_renderpeople_actor(actor)
+	if orientation_audit.is_empty():
+		_failures.append("%s: original Renderpeople orientation could not be derived." % actor_name)
+		return
+
+	var diffuse_path := String(actor_data["diffuse"])
+	var diffuse := load(diffuse_path) as Texture2D if ResourceLoader.exists(diffuse_path) else null
+	if diffuse == null:
+		_failures.append("%s: original diffuse texture is missing." % actor_name)
+	else:
+		for mesh_variant in actor.find_children("*", "MeshInstance3D", true, false):
+			var mesh := mesh_variant as MeshInstance3D
+			if mesh == null or mesh.mesh == null:
+				continue
+			for surface_index in range(mesh.mesh.get_surface_count()):
+				var source_material := mesh.get_active_material(surface_index)
+				var material := StandardMaterial3D.new()
+				if source_material is StandardMaterial3D:
+					material = (source_material as StandardMaterial3D).duplicate() as StandardMaterial3D
+				material.albedo_texture = diffuse
+				mesh.set_surface_override_material(surface_index, material)
+
+	var result: Dictionary = HeadwearEquipment.attach_cap(actor, actor_data["color"])
 	if not bool(result.get("ok", false)):
 		_failures.append("%s: %s" % [actor_name, result.get("error", "cap attachment failed")])
 		return
 
 	var skeleton := actor.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
-	var head_index := skeleton.find_bone(HeadwearEquipment.PLAYER_HEAD_BONE)
+	skeleton.force_update_all_bone_transforms()
+	var head_index := int(result["bone_index"])
 	var head_position := skeleton.global_transform * skeleton.get_bone_global_pose(head_index).origin
 	var cap_root := result["cap"] as Node3D
 	var cap_bounds := AABB()
 	var has_bounds := false
 	for mesh_variant in cap_root.find_children("*", "MeshInstance3D", true, false):
-		var mesh_instance := mesh_variant as MeshInstance3D
-		if mesh_instance == null or mesh_instance.mesh == null:
+		var mesh := mesh_variant as MeshInstance3D
+		if mesh == null or mesh.mesh == null:
 			continue
-		var bounds := mesh_instance.get_aabb()
+		var local_bounds := mesh.get_aabb()
 		for corner_index in range(8):
-			var world_point := mesh_instance.global_transform * bounds.get_endpoint(corner_index)
+			var point := mesh.global_transform * local_bounds.get_endpoint(corner_index)
 			if not has_bounds:
-				cap_bounds = AABB(world_point, Vector3.ZERO)
+				cap_bounds = AABB(point, Vector3.ZERO)
 				has_bounds = true
 			else:
-				cap_bounds = cap_bounds.expand(world_point)
+				cap_bounds = cap_bounds.expand(point)
 	if not has_bounds:
-		_failures.append("%s: cap has no measurable bounds." % actor_name)
+		_failures.append("%s: original cap has no measurable bounds." % actor_name)
 		return
-	var fit_error := cap_bounds.get_center().distance_to(head_position)
-	if fit_error > 0.32:
-		_failures.append("%s: cap is not seated on the head (fit error %.3f m)." % [actor_name, fit_error])
+
+	var head_to_cap_center := cap_bounds.get_center().distance_to(head_position)
+	var head_outside_cap_bounds := cap_bounds.get_closest_point(head_position).distance_to(head_position)
 	print("HEADWEAR FIT %s: %s" % [actor_name, JSON.stringify({
+		"head_bone": result["bone"],
+		"head_to_cap_center_m": head_to_cap_center,
+		"head_outside_cap_bounds_m": head_outside_cap_bounds,
 		"mesh_nodes": result["mesh_nodes"],
 		"triangles": result["triangles"],
-		"fit_error_m": fit_error,
-		"head_bone": result["bone"],
+		"renderpeople_height": orientation_audit.get("height", 0.0),
 	})])
+	if head_outside_cap_bounds > 0.14:
+		_failures.append("%s: cap bounding volume misses the head bone by %.3f m." % [actor_name, head_outside_cap_bounds])
 
 
 func _build_environment() -> void:
@@ -98,17 +142,17 @@ func _build_environment() -> void:
 
 	var camera := Camera3D.new()
 	camera.position = Vector3(0.0, 1.9, 5.8)
-	camera.look_at(Vector3(0.0, 0.88, 0.0), Vector3.UP)
 	camera.fov = 35.0
 	camera.current = true
 	add_child(camera)
+	camera.look_at(Vector3(0.0, 0.88, 0.0), Vector3.UP)
 
 
 func _build_labels() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	var title := Label.new()
-	title.text = "GRIDIRON LEGENDS  |  ORIGINAL FAB HEADWEAR FIT"
+	title.text = "GRIDIRON LEGENDS  |  ORIGINAL RENDERPEOPLE HEADWEAR FIT"
 	title.position = Vector2(28.0, 18.0)
 	title.add_theme_font_size_override("font_size", 24)
 	title.add_theme_color_override("font_color", Color("#f4f0e6"))
@@ -122,7 +166,7 @@ func _build_labels() -> void:
 	left.add_theme_color_override("font_color", Color("#f4f0e6"))
 	layer.add_child(left)
 	var right := Label.new()
-	right.text = "SIDELINE STAFF  /  NAVY CAP"
+	right.text = "COACH  /  NAVY CAP"
 	right.position = Vector2(880.0, 820.0)
 	right.size = Vector2(480.0, 44.0)
 	right.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

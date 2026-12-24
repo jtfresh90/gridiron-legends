@@ -284,6 +284,14 @@ jobs:
             echo "The match field did not attach F7 to all 11 away players."
             exit 1
           fi
+          if ! grep -q '"team_kit_players":22' <<< "$MATCH_FIELD_OUTPUT"; then
+            echo "Team kit materials were not applied to all 22 players."
+            exit 1
+          fi
+          if ! grep -Eq '"team_kit_surfaces":[1-9][0-9]*' <<< "$MATCH_FIELD_OUTPUT"; then
+            echo "The team kit material audit found no successfully styled surfaces."
+            exit 1
+          fi
           set +e
           FOOTBALL_RULES_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/gameplay/football_rules_headless_test.tscn --quit-after 3 2>&1)"
           FOOTBALL_RULES_EXIT=$?
