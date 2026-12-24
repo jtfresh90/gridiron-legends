@@ -74,6 +74,7 @@ func _ready() -> void:
 	_build_crowd()
 	_build_teams()
 	_build_ui()
+	_build_stadium_menu()
 	_reset_play()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="):
@@ -91,7 +92,8 @@ func _build_world() -> void:
 	e.ambient_light_energy = 0.75
 	env.environment = e
 	add_child(env)
-	var sun := DirectionalLight3D.new()
+	sky_env = e
+	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-52, 35, 0)
 	sun.light_energy = 0.9
 	add_child(sun)
@@ -130,7 +132,7 @@ func _build_field() -> void:
 	q.size = Vector2(53.33 + 14.0, 134.0)
 	mi.mesh = q
 	var m := StandardMaterial3D.new()
-	m.albedo_texture = load("res://assets/field.png")
+	field_mat = m
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	m.roughness = 1.0
 	mi.material_override = m
@@ -223,6 +225,7 @@ uniform vec4 rect[24];
 uniform vec2 cells[24];
 uniform vec3 lv[3];
 uniform vec3 lk[3];
+uniform vec3 tint = vec3(1.0);
 varying flat vec3 vS; varying flat vec3 vP; varying flat vec3 vK; varying flat vec3 vH;
 varying flat int kind;
 varying vec2 atlas;
@@ -264,10 +267,11 @@ void fragment() {
 		float s = mx > 0.0 ? (mx - mn) / mx : 0.0;
 		if (sc.r > sc.g && sc.g >= sc.b * 0.85 && s > 0.18 && s < 0.72 && mx > 0.25) o = max(sc * vK / lk[kind], vK * 0.6);
 	}
-	ALBEDO = to_linear(clamp(o, 0.0, 1.0));
+	ALBEDO = to_linear(clamp(o, 0.0, 1.0)) * tint;
 }"""
 	var mat := ShaderMaterial.new()
 	mat.shader = sh
+	crowd_mat = mat
 	mat.set_shader_parameter("col", load("res://assets/fan_col.png"))
 	mat.set_shader_parameter("msk", load("res://assets/fan_msk.png"))
 	mat.set_shader_parameter("info", ImageTexture.create_from_image(img))
@@ -838,6 +842,7 @@ func _process(delta: float) -> void:
 		if t > 3.6:
 			_reset_play()
 	_animate(delta)
+	_weather_follow()
 	_hold_ball()
 	_camera(delta)
 	_place_pass_buttons()
@@ -912,6 +917,8 @@ func _hud() -> void:
 
 # Buttons only follow the first finger; let a second finger press them while the first is steering.
 func _input(ev: InputEvent) -> void:
+	if menu and menu.visible:
+		return
 	if ev is InputEventScreenTouch and ev.pressed and ev.index > 0:
 		for b in pass_btns + [snap_btn, hand_btn]:
 			if b.visible and b.get_global_rect().has_point(ev.position):
@@ -920,6 +927,8 @@ func _input(ev: InputEvent) -> void:
 				return
 
 func _unhandled_input(ev: InputEvent) -> void:
+	if menu and menu.visible:
+		return
 	if ev is InputEventKey and ev.pressed and not ev.echo:
 		match ev.physical_keycode:
 			KEY_SPACE: _snap()
@@ -992,4 +1001,160 @@ func _demo() -> void:
 	while state != "dead": await get_tree().process_frame
 	await _wait(0.8)
 	await _shot("6_result")
+	while state != "presnap": await get_tree().process_frame
+	menu.visible = true
+	await _wait(0.3)
+	await _shot("7_menu")
+	menu.visible = false
+	for set_of in [["night", "rain", "turf"], ["day", "snow", "grass"], ["day", "clear", "dirt"]]:
+		opts.time = set_of[0]
+		opts.wx = set_of[1]
+		opts.surf = set_of[2]
+		_apply_stadium()
+		await _wait(1.2)
+		await _shot("8_" + set_of[0] + "_" + set_of[1])
 	get_tree().quit()
+
+# ---------------------------------------------------------------- stadium options (same names as the web editor)
+const CHOICES := [
+	["time", "Time", [["day", "Day"], ["dusk", "Dusk"], ["night", "Night"]]],
+	["wx", "Weather", [["clear", "Clear"], ["partly", "Partly cloudy"], ["overcast", "Overcast"], ["rain", "Rain"], ["snow", "Snow"], ["fog", "Fog"]]],
+	["surf", "Surface", [["grass", "Grass"], ["turf", "Artificial turf"], ["concrete", "Concrete"], ["dirt", "Dirt"]]],
+	["pat", "Pattern", [["stripes", "Mowed stripes"], ["checker", "Checkerboard"], ["plain", "Plain"]]],
+	["mid", "Midfield logo", [["1", "On"], ["0", "Off"]]],
+]
+const SAVE := "user://stadium.cfg"
+
+var opts := {"time": "dusk", "wx": "clear", "surf": "grass", "pat": "stripes", "mid": "1"}
+var sky_env: Environment
+var sun: DirectionalLight3D
+var field_mat: StandardMaterial3D
+var crowd_mat: ShaderMaterial
+var fall_fx: CPUParticles3D
+var menu: Control
+var menu_btn: Button
+var chips := {}
+
+func _build_stadium_menu() -> void:
+	var saved := ConfigFile.new()
+	if shot_dir == "" and saved.load(SAVE) == OK:
+		for k in opts:
+			opts[k] = saved.get_value("stadium", k, opts[k])
+	var layer := CanvasLayer.new()
+	layer.layer = 2
+	add_child(layer)
+	menu_btn = _button("STADIUM", Vector2(150, 56), func(): menu.visible = true, layer)
+	menu_btn.add_theme_font_size_override("font_size", 22)
+	menu_btn.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 14)
+	menu = PanelContainer.new()
+	menu.visible = false
+	menu.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0.04, 0.06, 0.1, 0.93)
+	bg.set_content_margin_all(24)
+	menu.add_theme_stylebox_override("panel", bg)
+	layer.add_child(menu)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 14)
+	menu.add_child(rows)
+	for c in CHOICES:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		rows.add_child(row)
+		var title := Label.new()
+		title.text = c[1]
+		title.custom_minimum_size = Vector2(200, 0)
+		title.add_theme_font_size_override("font_size", 24)
+		row.add_child(title)
+		for o in c[2]:
+			var b := Button.new()
+			b.text = o[1]
+			b.toggle_mode = true
+			b.focus_mode = Control.FOCUS_NONE
+			b.custom_minimum_size = Vector2(130, 58)
+			b.add_theme_font_size_override("font_size", 22)
+			b.pressed.connect(_choose.bind(c[0], o[0]))
+			row.add_child(b)
+			chips[c[0] + ":" + o[0]] = b
+	var done := Button.new()
+	done.text = "DONE"
+	done.focus_mode = Control.FOCUS_NONE
+	done.custom_minimum_size = Vector2(200, 64)
+	done.size_flags_horizontal = Control.SIZE_SHRINK_END
+	done.add_theme_font_size_override("font_size", 26)
+	done.pressed.connect(func(): menu.visible = false)
+	rows.add_child(done)
+	fall_fx = CPUParticles3D.new()
+	fall_fx.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	fall_fx.emission_box_extents = Vector3(24, 1, 24)
+	fall_fx.local_coords = false
+	add_child(fall_fx)
+	_apply_stadium()
+
+func _choose(key: String, value: String) -> void:
+	opts[key] = value
+	_apply_stadium()
+	var saved := ConfigFile.new()
+	for k in opts:
+		saved.set_value("stadium", k, opts[k])
+	saved.save(SAVE)
+
+func _apply_stadium() -> void:
+	for id in chips:
+		var kv: PackedStringArray = id.split(":")
+		chips[id].set_pressed_no_signal(opts[kv[0]] == kv[1])
+	# field art painted by the web game itself
+	var surf: String = opts.surf
+	var pat: String = "plain" if surf in ["concrete", "dirt"] else opts.pat
+	if opts.wx == "snow" and surf != "dirt" and surf != "concrete":
+		surf = "snow"
+		pat = "stripes"
+	field_mat.albedo_texture = load("res://assets/field_%s_%s_%s.png" % [surf, pat, opts.mid])
+	# sky and light
+	var look: Array = {
+		"day": [Color("#8fbce8"), Color("#d6e2f2"), 0.8, Color("#fff4e0"), 1.0, 1.0],
+		"dusk": [Color("#8f7590"), Color("#c9d4e8"), 0.75, Color("#ffd9b0"), 0.85, 0.95],
+		"night": [Color("#0b1022"), Color("#a9bbdd"), 0.55, Color("#dfe8ff"), 0.8, 0.8],
+	}[opts.time]
+	var grey: float = {"clear": 0.0, "partly": 0.25, "overcast": 0.7, "rain": 0.8, "snow": 0.65, "fog": 0.75}[opts.wx]
+	var cloud := Color("#9aa0a8") if opts.time != "night" else Color("#1b1f2a")
+	sky_env.background_color = look[0].lerp(cloud, grey)
+	sky_env.ambient_light_color = look[1]
+	sky_env.ambient_light_energy = look[2]
+	sun.light_color = look[3]
+	sun.light_energy = look[4] * (1.0 - grey * 0.6)
+	var dim: float = look[5] * (1.0 - grey * 0.15)
+	crowd_mat.set_shader_parameter("tint", Vector3(dim, dim, dim))
+	sky_env.fog_enabled = opts.wx in ["fog", "rain", "snow"]
+	sky_env.fog_light_color = sky_env.background_color.lightened(0.15 if opts.time != "night" else 0.0)
+	sky_env.fog_density = {"fog": 0.014, "rain": 0.004, "snow": 0.005}.get(opts.wx, 0.0)
+	_weather(opts.wx)
+
+func _weather(wx: String) -> void:
+	fall_fx.emitting = wx == "rain" or wx == "snow"
+	fall_fx.visible = fall_fx.emitting
+	if not fall_fx.emitting:
+		return
+	var rain := wx == "rain"
+	var flake := QuadMesh.new()
+	flake.size = Vector2(0.02, 0.6) if rain else Vector2(0.07, 0.07)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(0.75, 0.82, 0.95, 0.5) if rain else Color(1, 1, 1, 0.9)
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y if rain else BaseMaterial3D.BILLBOARD_ENABLED
+	flake.material = m
+	fall_fx.mesh = flake
+	fall_fx.amount = 1800 if rain else 1200
+	fall_fx.lifetime = 0.9 if rain else 6.0
+	fall_fx.preprocess = fall_fx.lifetime
+	fall_fx.direction = Vector3.DOWN
+	fall_fx.spread = 2.0 if rain else 25.0
+	fall_fx.gravity = Vector3.ZERO
+	fall_fx.initial_velocity_min = 16.0 if rain else 1.5
+	fall_fx.initial_velocity_max = 20.0 if rain else 2.5
+
+func _weather_follow() -> void:
+	menu_btn.visible = state == "presnap"
+	if fall_fx.visible:
+		fall_fx.position = Vector3(cam.position.x, 13.0 if opts.wx == "rain" else 11.0, cam.position.z + 31.0)
