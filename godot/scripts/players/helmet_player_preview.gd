@@ -191,7 +191,67 @@ func _audit_equipment(player: Node3D, helmet_id: String, fit_alignment: Dictiona
 		"head_bone_position_player_local": head_bone_position,
 		"head_top_position_player_local": head_top_position,
 		"head_center_position_player_local": head_center_position,
+		"player_mesh_geometry": _collect_mesh_geometry(player, player_inverse, true),
+		"helmet_contact_geometry": _collect_mesh_geometry(helmet_root, player_inverse, false),
 	}
+
+
+func _collect_mesh_geometry(root: Node, player_inverse: Transform3D, include_all: bool) -> Array[Dictionary]:
+	var summaries: Array[Dictionary] = []
+	for mesh_variant in root.find_children("*", "MeshInstance3D", true, false):
+		var mesh_instance := mesh_variant as MeshInstance3D
+		if mesh_instance == null or mesh_instance.mesh == null:
+			continue
+		var node_name := mesh_instance.name.to_lower()
+		if not include_all:
+			var relevant := (
+				node_name.contains("chinstrap")
+				or node_name.contains("accessories")
+				or node_name.contains("shell")
+				or node_name.contains("facemask")
+			)
+			if not relevant:
+				continue
+		var points: Array[Vector3] = []
+		for surface_index in range(mesh_instance.mesh.get_surface_count()):
+			var arrays: Array = mesh_instance.mesh.surface_get_arrays(surface_index)
+			var vertices: Variant = arrays[Mesh.ARRAY_VERTEX]
+			if vertices is PackedVector3Array:
+				for vertex in vertices:
+					points.append(player_inverse * mesh_instance.global_transform * vertex)
+		if points.is_empty():
+			continue
+		var bounds := _bounds_from_points(points)
+		var min_y := points[0].y
+		var max_z := points[0].z
+		var min_y_point := points[0]
+		var max_z_point := points[0]
+		for point in points:
+			if point.y < min_y:
+				min_y = point.y
+				min_y_point = point
+			if point.z > max_z:
+				max_z = point.z
+				max_z_point = point
+		var bottom_band_sum := Vector3.ZERO
+		var bottom_band_count := 0
+		for point in points:
+			if point.y <= min_y + 1.5:
+				bottom_band_sum += point
+				bottom_band_count += 1
+		var bottom_band_center := bottom_band_sum / float(bottom_band_count) if bottom_band_count > 0 else min_y_point
+		summaries.append({
+			"name": mesh_instance.name,
+			"vertex_count": points.size(),
+			"bounds_min": bounds.position,
+			"bounds_max": bounds.position + bounds.size,
+			"bounds_center": bounds.get_center(),
+			"bounds_size": bounds.size,
+			"lowest_vertex": min_y_point,
+			"frontmost_vertex": max_z_point,
+			"bottom_band_center": bottom_band_center,
+		})
+	return summaries
 
 
 func _bounds_from_points(points: Array[Vector3]) -> AABB:
