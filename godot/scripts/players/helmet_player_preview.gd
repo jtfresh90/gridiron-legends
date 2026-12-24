@@ -2,6 +2,7 @@ extends Node3D
 
 const PreviewFraming = preload("res://scripts/presentation/preview_framing.gd")
 const HelmetEquipment = preload("res://scripts/players/player_helmet_equipment.gd")
+const PlayerAppearance = preload("res://scripts/players/player_appearance.gd")
 
 const PLAYER_MODEL_PATH := "res://assets/characters/player.glb"
 const PLAYER_DISPLAY_SCALE := 1.0
@@ -56,7 +57,9 @@ func _add_equipped_player(player_scene: PackedScene, helmet_id: String, actor_na
 	actor.position = actor_position
 	actor.scale = Vector3.ONE * PLAYER_DISPLAY_SCALE
 	add_child(actor)
-	_apply_original_body_texture(actor)
+	var kit_result: Dictionary = PlayerAppearance.apply_team_kit(actor, helmet_id == "speedflex")
+	if not bool(kit_result.get("ok", false)):
+		_failures.append("%s: original team kit could not be applied: %s" % [actor_name, kit_result.get("error", "unknown kit error")])
 
 	var team_shell_color := "#2457a6" if helmet_id == "speedflex" else "#a82d3b"
 	var helmet_options := HelmetEquipment.default_options(helmet_id, team_shell_color)
@@ -78,44 +81,6 @@ func _add_equipped_player(player_scene: PackedScene, helmet_id: String, actor_na
 		"player": actor,
 		"appearance": appearance,
 	})
-
-
-func _apply_original_body_texture(root: Node) -> void:
-	const texture_path := "res://assets/characters/player_body_d.jpg"
-	if not ResourceLoader.exists(texture_path):
-		_failures.append("Original player body diffuse texture is missing from the helmet preview.")
-		return
-	var source_texture := load(texture_path) as Texture2D
-	if source_texture == null:
-		_failures.append("Original player body diffuse texture could not be loaded for the helmet preview.")
-		return
-	var image := source_texture.get_image()
-	if image != null:
-		image.flip_y()
-		source_texture = ImageTexture.create_from_image(image)
-	var textured_surfaces := 0
-	for mesh_variant in root.find_children("*", "MeshInstance3D", true, false):
-		var mesh_instance := mesh_variant as MeshInstance3D
-		if mesh_instance == null or mesh_instance.mesh == null or mesh_instance.name != "Body_2":
-			continue
-		for surface_index in range(mesh_instance.mesh.get_surface_count()):
-			var original_material := mesh_instance.get_active_material(surface_index) as StandardMaterial3D
-			if original_material == null:
-				continue
-			var material_name := original_material.resource_name
-			var surface_name: String = mesh_instance.mesh.surface_get_name(surface_index)
-			if material_name not in ["Bodymat", "Fabric-Linen", "Fabric-Silk"] and surface_name not in ["Bodymat", "Fabric-Linen", "Fabric-Silk"]:
-				continue
-			var replacement := original_material.duplicate() as StandardMaterial3D
-			replacement.albedo_texture = source_texture
-			replacement.albedo_color = Color.WHITE
-			replacement.cull_mode = BaseMaterial3D.CULL_DISABLED
-			replacement.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-			mesh_instance.set_surface_override_material(surface_index, replacement)
-			textured_surfaces += 1
-	if textured_surfaces == 0:
-		_failures.append("Helmet preview could not match any original player body texture material surfaces.")
-	print("HELMET PREVIEW BODY TEXTURE: ", JSON.stringify({"loaded": true, "textured_surfaces": textured_surfaces}))
 
 
 func _audit_equipment(player: Node3D, helmet_id: String) -> Dictionary:
@@ -263,8 +228,15 @@ func _capture_review_screenshot() -> void:
 	if directory.is_empty():
 		directory = ProjectSettings.globalize_path("res://screenshots")
 	DirAccess.make_dir_recursive_absolute(directory)
-	var image := get_viewport().get_texture().get_image()
-	if image != null and not image.is_empty():
+	var viewport_texture := get_viewport().get_texture()
+	if viewport_texture == null:
+		print("HELMET PREVIEW SCREENSHOT SKIPPED: headless viewport has no render texture.")
+		return
+	var image := viewport_texture.get_image()
+	if image == null or image.is_empty():
+		print("HELMET PREVIEW SCREENSHOT SKIPPED: viewport returned no image data.")
+		return
+	if not image.is_empty():
 		var screenshot_path := directory.path_join("helmet_models.png")
 		var error := image.save_png(screenshot_path)
 		if error == OK:

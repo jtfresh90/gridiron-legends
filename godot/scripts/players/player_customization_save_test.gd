@@ -3,6 +3,8 @@ extends Node
 const EquipmentService = preload("res://scripts/autoload/player_customization.gd")
 const TEST_SLOT := 99
 
+var _failed := false
+
 
 func _ready() -> void:
 	call_deferred("_run")
@@ -53,9 +55,13 @@ func _run() -> void:
 	_assert(stored_options is Dictionary, "per-player helmet options persist in save payload")
 	_assert(String((stored_options as Dictionary).get("shell_color", "")) == "#123456", "saved shell colour survives reload")
 	_assert(bool((stored_options as Dictionary).get("visor_enabled", false)), "saved visor toggle survives reload")
-	service.load_equipment()
+	service.load_equipment(TEST_SLOT)
 	_assert(service.get_helmet_options("player.home.qb").get("facemask_color") == "#abcdef", "service restores per-player facemask colour")
 	SaveSystem.delete_slot(TEST_SLOT)
+	if _failed:
+		print("PLAYER CUSTOMIZATION SAVE AUDIT FAILED")
+		get_tree().quit(1)
+		return
 	print("PLAYER CUSTOMIZATION SAVE AUDIT: ", JSON.stringify({
 		"stable_player_ids": true,
 		"helmet_choice_saved": true,
@@ -70,5 +76,5 @@ func _run() -> void:
 
 func _assert(condition: bool, description: String) -> void:
 	if not condition:
+		_failed = true
 		push_error("Player customization save test failed: " + description)
-		get_tree().quit(1)

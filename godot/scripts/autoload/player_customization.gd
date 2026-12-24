@@ -119,8 +119,8 @@ func apply_to_player(player_id: String, player_node: Node3D, default_options: Di
 	return HelmetEquipment.attach_to_player(player_node, helmet_id, options)
 
 
-func load_equipment() -> void:
-	var payload := SaveSystem.load_slot(SAVE_SLOT)
+func load_equipment(slot: int = SAVE_SLOT) -> void:
+	var payload := SaveSystem.load_slot(slot)
 	var stored: Variant = payload.get(EQUIPMENT_KEY, {})
 	_players = stored.duplicate(true) if stored is Dictionary else {}
 

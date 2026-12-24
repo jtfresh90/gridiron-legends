@@ -299,8 +299,15 @@ func _capture_review_screenshot() -> void:
 	DirAccess.make_dir_recursive_absolute(directory)
 
 	# Keep the field-wide capture for scale and roster-count review.
-	var image := get_viewport().get_texture().get_image()
-	if image != null and not image.is_empty():
+	var viewport_texture := get_viewport().get_texture()
+	if viewport_texture == null:
+		print("MATCH FIELD SCREENSHOT SKIPPED: headless viewport has no render texture.")
+		return
+	var image := viewport_texture.get_image()
+	if image == null or image.is_empty():
+		print("MATCH FIELD SCREENSHOT SKIPPED: viewport returned no image data.")
+		return
+	if not image.is_empty():
 		var overview_path := directory.path_join("match_field_vertical_slice.png")
 		image.save_png(overview_path)
 		print("MATCH FIELD OVERVIEW SCREENSHOT SAVED: ", overview_path)
