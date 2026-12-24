@@ -67,6 +67,12 @@ func _build_ui() -> void:
 	equipment_button.pressed.connect(_open_equipment_preview)
 	quick_actions.add_child(equipment_button)
 
+	var editor_button := Button.new()
+	editor_button.text = "PLAYER EQUIPMENT EDITOR"
+	editor_button.custom_minimum_size = Vector2(245, 48)
+	editor_button.pressed.connect(_open_player_equipment_editor)
+	quick_actions.add_child(editor_button)
+
 	var content := HBoxContainer.new()
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_theme_constant_override("separation", 16)
@@ -183,3 +189,9 @@ func _open_equipment_preview() -> void:
 	var error := get_tree().change_scene_to_file("res://scenes/helmet_player_preview.tscn")
 	if error != OK:
 		push_error("Could not open the original helmet fit preview: %s" % error_string(error))
+
+
+func _open_player_equipment_editor() -> void:
+	var error := get_tree().change_scene_to_file("res://scenes/player_equipment_editor.tscn")
+	if error != OK:
+		push_error("Could not open the player equipment editor: %s" % error_string(error))
