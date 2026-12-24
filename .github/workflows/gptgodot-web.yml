@@ -240,9 +240,12 @@ jobs:
 
               // Switch the actual Godot editor to the F7 so the separately
               // imported chinstrap mesh and enabled tint control are visible.
-              await page.mouse.click(1340, 236);
-              await page.keyboard.press("ArrowDown");
-              await page.keyboard.press("Enter");
+              // Open the dropdown arrow itself, capture the actual popup for
+              // review, then choose the second (F7 54) item by its visible row.
+              await page.mouse.click(1530, 236);
+              await page.waitForTimeout(500);
+              await page.screenshot({ path: process.env.GITHUB_WORKSPACE + "/build/gptgodot/player-equipment-helmet-dropdown-browser.png" });
+              await page.mouse.click(1320, 292);
               await page.waitForTimeout(1800);
               await page.screenshot({ path: process.env.GITHUB_WORKSPACE + "/build/gptgodot/player-equipment-editor-f7-browser.png" });
               console.log("GPTGODOT_PLAYER_EQUIPMENT_EDITOR_F7_BROWSER_CAPTURED");
@@ -273,6 +276,7 @@ jobs:
             build/gptgodot/helmet-preview-browser.png
             build/gptgodot/player-equipment-editor-browser.png
             build/gptgodot/player-equipment-editor-f7-browser.png
+            build/gptgodot/player-equipment-helmet-dropdown-browser.png
           if-no-files-found: error
           retention-days: 30
 
