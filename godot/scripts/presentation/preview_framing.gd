@@ -7,31 +7,26 @@ static func setup_preview_environment(root: Node3D) -> void:
 	environment.background_mode = Environment.BG_COLOR
 	environment.background_color = Color(0.025, 0.034, 0.052, 1.0)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color(0.55, 0.59, 0.66, 1.0)
-	environment.ambient_light_energy = 0.30
+	environment.ambient_light_color = Color(0.78, 0.81, 0.88, 1.0)
+	environment.ambient_light_energy = 0.72
 	environment_node.environment = environment
 	root.add_child(environment_node)
 
-	# Preview scenes also define their own key light. Keep that key, but avoid
-	# washing out the photo textures with an excessive ambient + fill stack.
 	var existing_lights := root.find_children("*", "DirectionalLight3D", true, false)
 	for light_variant in existing_lights:
 		var key_light := light_variant as DirectionalLight3D
 		if key_light != null:
-			key_light.light_energy = minf(key_light.light_energy, 0.72)
+			key_light.light_energy = minf(key_light.light_energy, 0.82)
 
 	var fill_light := DirectionalLight3D.new()
 	fill_light.name = "PreviewFillLight"
 	fill_light.rotation_degrees = Vector3(-22.0, 145.0, 0.0)
-	fill_light.light_color = Color(0.78, 0.84, 0.95, 1.0)
-	fill_light.light_energy = 0.18
+	fill_light.light_color = Color(0.88, 0.91, 1.0, 1.0)
+	fill_light.light_energy = 0.48
 	fill_light.shadow_enabled = false
 	root.add_child(fill_light)
 
 
-# Matches the legacy Renderpeople prepRP coordinate conversion: infer the
-# source model's up and lateral directions from head, feet, and upper arms,
-# rotate it into the game's Y-up player-facing basis, and put the feet on Y=0.
 static func orient_renderpeople_actor(model_root: Node3D) -> Dictionary:
 	var skeleton_nodes := model_root.find_children("*", "Skeleton3D", true, false)
 	if skeleton_nodes.is_empty():
@@ -67,6 +62,12 @@ static func orient_renderpeople_actor(model_root: Node3D) -> Dictionary:
 		push_warning("Renderpeople orientation: degenerate reference axes for " + model_root.name)
 		return {}
 
+	# Some Renderpeople source rigs have mirrored bone naming/handedness.
+	# Keep the anatomical head-to-feet axis pointing upward before building
+	# the orthonormal basis; this avoids turning those actors upside down.
+	if up.dot(Vector3.UP) < 0.0:
+		up = -up
+		lateral = -lateral
 	lateral = lateral.normalized()
 	var forward := lateral.cross(up).normalized()
 	var right := up.cross(forward).normalized()
@@ -125,9 +126,6 @@ static func frame_camera(root: Node3D, margin: float = 1.35, camera_side: float 
 			else:
 				bounds = bounds.expand(world_point)
 
-	# Skinned MeshInstance3D.get_aabb() can report the bind-pose box rather than
-	# the live deformed character. Include the actual Skeleton3D global bone
-	# positions so cameras frame people by their animated rig, not stale mesh bounds.
 	var skeleton_nodes := root.find_children("*", "Skeleton3D", true, false)
 	var skeleton_bone_count := 0
 	for skeleton_variant in skeleton_nodes:

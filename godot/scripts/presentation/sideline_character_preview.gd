@@ -95,7 +95,7 @@ func _ready() -> void:
 		var actor_root := packed_scene.instantiate()
 		actor_root.name = "OriginalSideline_" + actor_name
 		actor_root.position = Vector3(
-			(float(actor_index) - (float(ACTORS.size()) - 1.0) * 0.5) * 100.0,
+			(float(actor_index) - (float(ACTORS.size()) - 1.0) * 0.5) * 68.0,
 			0.0,
 			0.0
 		)
@@ -170,6 +170,11 @@ func _ready() -> void:
 			animated_actor_count += 1
 		else:
 			_failures.append("%s: both original and compact staff animations must deform the actor rig." % actor_name)
+		# The pose tests deliberately advance two clips. Restore the original
+		# bind pose before the review render so each actor faces the camera.
+		actor_player.stop()
+		skeleton.reset_bone_poses()
+		skeleton.force_update_all_bone_transforms()
 
 		actor_count += 1
 		total_animation_count += clip_count
