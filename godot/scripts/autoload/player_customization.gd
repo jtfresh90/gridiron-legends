@@ -149,7 +149,7 @@ func _validate_helmet_options(options: Dictionary) -> Dictionary:
 	for key in ["shell_finish", "facemask_finish"]:
 		if options.has(key) and int(options[key]) not in [0, 1, 2]:
 			return {"ok": false, "error": "%s must be 0 (glossy), 1 (matte), or 2 (chrome)." % key}
-	if options.has("visor_tint") and not int(options["visor_tint"]) in range(6):
+	if options.has("visor_tint") and (int(options["visor_tint"]) < 0 or int(options["visor_tint"]) > 5):
 		return {"ok": false, "error": "visor_tint must be between 0 and 5."}
 	return {"ok": true}
 
