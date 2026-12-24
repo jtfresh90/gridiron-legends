@@ -58,13 +58,26 @@ func _add_equipped_player(player_scene: PackedScene, helmet_id: String, actor_na
 	add_child(actor)
 	_apply_original_body_texture(actor)
 
-	var attach_result: Dictionary = HelmetEquipment.attach_to_player(actor, helmet_id)
+	var team_shell_color := "#2457a6" if helmet_id == "speedflex" else "#a82d3b"
+	var helmet_options := HelmetEquipment.default_options(helmet_id, team_shell_color)
+	var attach_result: Dictionary = HelmetEquipment.attach_to_player(actor, helmet_id, helmet_options)
 	if not bool(attach_result.get("ok", false)):
 		_failures.append("%s: %s" % [actor_name, attach_result.get("error", "helmet attach failed")])
 		actor.queue_free()
 		return
 
-	_result_rows.append({"helmet_id": helmet_id, "player": actor})
+	var appearance: Dictionary = attach_result.get("appearance", {})
+	var shell_count := int(appearance.get("shell_surfaces", 0))
+	var facemask_count := int(appearance.get("facemask_surfaces", 0))
+	if shell_count <= 0:
+		_failures.append("%s: original FBX shell material surfaces were not classified." % helmet_id)
+	if facemask_count <= 0:
+		_failures.append("%s: original FBX facemask material surfaces were not classified." % helmet_id)
+	_result_rows.append({
+		"helmet_id": helmet_id,
+		"player": actor,
+		"appearance": appearance,
+	})
 
 
 func _apply_original_body_texture(root: Node) -> void:
