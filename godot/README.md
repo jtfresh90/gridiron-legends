@@ -13,6 +13,14 @@ Open godot/project.godot from the Godot Project Manager. The first scene is the
 migration-control menu. The complete feature scope is in docs/FEATURE_PARITY.md;
 unported game systems are not falsely marked complete.
 
+## Browser preview
+The current Godot Web test build is published at:
+https://jtfresh90.github.io/gridiron-legends/gptgodot/
+
+The preview is built from the gptgodot branch and checked in Chromium. It is a
+playable development slice, not a claim that full game parity is complete.
+The separate TestGPT browser build remains unchanged.
+
 ## Imported original assets
 The Godot CI workflow extracts and audits the original player, commentators,
 and Fab studio geometry. The player model retains its original GLB data and is
