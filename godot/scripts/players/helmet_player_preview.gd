@@ -132,31 +132,29 @@ func _audit_equipment(player: Node3D, helmet_id: String, fit_alignment: Dictiona
 	if head_top_index >= 0:
 		head_top_position = skeleton_to_player * skeleton.get_bone_global_pose(head_top_index).origin
 		head_center_position = head_bone_position.lerp(head_top_position, 0.5)
-	var fit_error := 999999.0
-	if head_top_index >= 0 and has_bounds:
-		fit_error = combined_bounds.get_center().distance_to(head_center_position)
-	var shell_center_error := 999999.0
-	if shell_part_found:
-		shell_center_error = shell_center_player_local.distance_to(head_center_position)
 
-	# Log actual per-part centers in player space. The aggregate helmet center
-	# alone can hide a shell/facemask offset because those parts have different
-	# vertical extents and pivots in the source FBX.
 	var shell_center_player_local := Vector3.ZERO
 	var shell_part_found := false
 	for mesh_variant in mesh_nodes:
 		var part := mesh_variant as MeshInstance3D
 		if part == null or part.mesh == null:
 			continue
+		if not part.name.to_lower().contains("playerhelmetshell"):
+			continue
 		var part_bounds := part.get_aabb()
 		var part_points: Array[Vector3] = []
 		for corner_index in range(8):
 			part_points.append(player_inverse * part.global_transform * part_bounds.get_endpoint(corner_index))
 		var part_box := _bounds_from_points(part_points)
-		if part.name.to_lower().contains("playerhelmetshell"):
-			shell_center_player_local = part_box.get_center()
-			shell_part_found = true
+		shell_center_player_local = part_box.get_center()
+		shell_part_found = true
 
+	var fit_error := 999999.0
+	if head_top_index >= 0 and has_bounds:
+		fit_error = combined_bounds.get_center().distance_to(head_center_position)
+	var shell_center_error := 999999.0
+	if shell_part_found:
+		shell_center_error = shell_center_player_local.distance_to(head_center_position)
 	var embedded_headgear := player.find_child("covers", true, false)
 	var embedded_headgear_hidden := (
 		embedded_headgear is VisualInstance3D
@@ -193,8 +191,6 @@ func _audit_equipment(player: Node3D, helmet_id: String, fit_alignment: Dictiona
 		"head_bone_position_player_local": head_bone_position,
 		"head_top_position_player_local": head_top_position,
 		"head_center_position_player_local": head_center_position,
-		"helmet_parts_player_local": helmet_parts,
-		"player_parts_player_local": player_parts,
 	}
 
 
