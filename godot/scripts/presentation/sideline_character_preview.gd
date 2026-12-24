@@ -17,6 +17,8 @@ const ACTORS: Array[Dictionary] = [
 		"diffuse": "res://assets/characters/sideline/manuel_dif.jpg",
 		"mask": "res://assets/characters/sideline/manuel_mask.png",
 		"animation_source": "manuel",
+		"shirt_tint": Color("#315b9b"),
+		"pants_tint": Color("#252a32"),
 	},
 	{
 		"name": "sophia",
@@ -49,6 +51,7 @@ const ACTORS: Array[Dictionary] = [
 ]
 const LEGACY_PACK_PATH := "res://assets/animations/peopleanim2_sideliners.json"
 const STAFF_PACK_PATH := "res://assets/animations/staffanim_sideliners.json"
+const CLOTHING_SHADER_PATH := "res://shaders/renderpeople_clothing.gdshader"
 
 var _failures: Array[String] = []
 
@@ -317,29 +320,51 @@ func _apply_original_textures(actor_root: Node, actor_data: Dictionary) -> Dicti
 	var mask_path := String(actor_data["mask"])
 	var diffuse := load(diffuse_path) as Texture2D if ResourceLoader.exists(diffuse_path) else null
 	var mask := load(mask_path) as Texture2D if ResourceLoader.exists(mask_path) else null
+	var clothing_shader := load(CLOTHING_SHADER_PATH) as Shader if ResourceLoader.exists(CLOTHING_SHADER_PATH) else null
 	if diffuse == null:
 		_failures.append("%s: original diffuse texture is missing." % actor_name)
-	else:
+	if mask == null:
+		_failures.append("%s: original RGB clothing mask is missing." % actor_name)
+	if clothing_shader == null:
+		_failures.append("Original Renderpeople clothing shader is missing.")
+	if diffuse != null and mask != null and clothing_shader != null:
+		var shirt_tint: Color = actor_data.get("shirt_tint", Color.WHITE)
+		var pants_tint: Color = actor_data.get("pants_tint", Color.WHITE)
+		var hair_tint: Color = actor_data.get("hair_tint", Color.WHITE)
 		var mesh_nodes := actor_root.find_children("*", "MeshInstance3D", true, false)
+		var material_count := 0
 		for mesh_variant in mesh_nodes:
 			var mesh_instance := mesh_variant as MeshInstance3D
 			if mesh_instance == null or mesh_instance.mesh == null:
 				continue
 			for surface_index in range(mesh_instance.mesh.get_surface_count()):
-				var original_material := mesh_instance.get_active_material(surface_index)
-				var new_material := StandardMaterial3D.new()
-				if original_material is StandardMaterial3D:
-					new_material = (original_material as StandardMaterial3D).duplicate() as StandardMaterial3D
-				new_material.albedo_texture = diffuse
-				mesh_instance.set_surface_override_material(surface_index, new_material)
-	actor_root.set_meta("original_clothing_mask", mask)
+				var material := ShaderMaterial.new()
+				material.shader = clothing_shader
+				material.set_shader_parameter("diffuse_texture", diffuse)
+				material.set_shader_parameter("mask_texture", mask)
+				material.set_shader_parameter("shirt_tint", shirt_tint)
+				material.set_shader_parameter("pants_tint", pants_tint)
+				material.set_shader_parameter("hair_tint", hair_tint)
+				mesh_instance.set_surface_override_material(surface_index, material)
+				material_count += 1
+		actor_root.set_meta("original_clothing_mask", mask)
+		return {
+			"diffuse_loaded": true,
+			"mask_loaded": true,
+			"mask_channels": ["shirt_red", "pants_green", "hair_blue"],
+			"material_count": material_count,
+			"shirt_tint": shirt_tint,
+			"pants_tint": pants_tint,
+			"diffuse_dimensions": diffuse.get_size(),
+			"mask_dimensions": mask.get_size(),
+		}
 	return {
 		"diffuse_loaded": diffuse != null,
 		"mask_loaded": mask != null,
+		"shader_loaded": clothing_shader != null,
 		"diffuse_dimensions": diffuse.get_size() if diffuse != null else Vector2i.ZERO,
 		"mask_dimensions": mask.get_size() if mask != null else Vector2i.ZERO,
 	}
-
 
 func _fail(message: String) -> void:
 	_failures.append(message)

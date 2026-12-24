@@ -331,6 +331,12 @@ jobs:
             echo "The original SpeedFlex and F7 helmets did not both attach to the player's head bone."
             exit 1
           fi
+          HEADWEAR_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/headwear_preview.tscn --quit-after 3 2>&1)"
+          echo "$HEADWEAR_OUTPUT"
+          if ! grep -q 'HEADWEAR FIT RefereeEric:' <<< "$HEADWEAR_OUTPUT" || ! grep -q 'HEADWEAR FIT CoachManuel:' <<< "$HEADWEAR_OUTPUT"; then
+            echo "Original Fab headwear did not validate against both referee and coach Renderpeople rigs."
+            exit 1
+          fi
           "$GODOT_BIN" --headless --path godot res://scenes/animation_pack_preview.tscn --quit-after 3
           "$GODOT_BIN" --headless --path godot res://scenes/fbx_animation_audit.tscn --quit-after 3
           RETARGET_AUDIT_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/animation_retarget_audit.tscn --quit-after 3 2>&1)"

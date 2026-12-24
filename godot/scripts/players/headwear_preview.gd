@@ -109,7 +109,12 @@ func _add_renderpeople_cap(actor_data: Dictionary, actor_index: int) -> void:
 		return
 
 	var head_to_cap_center := cap_bounds.get_center().distance_to(head_position)
-	var head_outside_cap_bounds := cap_bounds.get_closest_point(head_position).distance_to(head_position)
+	var closest_point := Vector3(
+		clampf(head_position.x, cap_bounds.position.x, cap_bounds.end.x),
+		clampf(head_position.y, cap_bounds.position.y, cap_bounds.end.y),
+		clampf(head_position.z, cap_bounds.position.z, cap_bounds.end.z)
+	)
+	var head_outside_cap_bounds: float = closest_point.distance_to(head_position)
 	print("HEADWEAR FIT %s: %s" % [actor_name, JSON.stringify({
 		"head_bone": result["bone"],
 		"head_to_cap_center_m": head_to_cap_center,
