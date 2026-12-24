@@ -158,6 +158,7 @@ static func _align_chin_to_chin_cup(player: Node3D, skeleton: Skeleton3D, helmet
 
 	var cup_anchor_root: Vector3 = cup_result["cup_anchor_root_local"]
 	var cup_before_attachment: Vector3 = helmet_root.transform * cup_anchor_root
+	# Keep a small clearance so the chin rests on the cup surface without intersecting it.
 	var desired_cup_attachment := chin_in_attachment + Vector3(0.0, -0.8, 0.0)
 	var correction := desired_cup_attachment - cup_before_attachment
 	helmet_root.position += correction
