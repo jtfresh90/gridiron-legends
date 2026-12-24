@@ -177,6 +177,13 @@ func _build_hud() -> void:
 	_add_action_button(actions, "Incomplete", _on_incomplete)
 	_add_action_button(actions, "Punt", _on_punt)
 
+	var main_menu_button := Button.new()
+	main_menu_button.text = "MAIN MENU"
+	main_menu_button.position = Vector2(1410, 20)
+	main_menu_button.custom_minimum_size = Vector2(166, 44)
+	main_menu_button.pressed.connect(_on_main_menu)
+	layer.add_child(main_menu_button)
+
 	_status_label = Label.new()
 	_status_label.position = Vector2(24, 205)
 	_status_label.add_theme_font_size_override("font_size", 18)
@@ -297,3 +304,9 @@ func _capture_review_screenshot() -> void:
 		var formation_path := directory.path_join("match_formation_closeup.png")
 		image.save_png(formation_path)
 		print("MATCH FORMATION CLOSE-UP SCREENSHOT SAVED: ", formation_path)
+
+
+func _on_main_menu() -> void:
+	var error := get_tree().change_scene_to_file("res://scenes/main.tscn")
+	if error != OK:
+		push_error("Could not return to the main menu: %s" % error_string(error))
