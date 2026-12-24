@@ -20,6 +20,7 @@ https://jtfresh90.github.io/gridiron-legends/gptgodot/
 The preview is built from the gptgodot branch and checked in Chromium. It is a
 playable development slice, not a claim that full game parity is complete.
 The current build includes a 22-slot per-player helmet editor and the original SpeedFlex/F7 comparison.
+Chinstrap tint is enabled only for the F7, whose original FBX exposes a separate chinstrap mesh.
 The separate TestGPT browser build remains unchanged.
 
 ## Imported original assets
