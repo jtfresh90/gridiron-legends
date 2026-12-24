@@ -160,6 +160,16 @@ func _audit_equipment(player: Node3D, helmet_id: String, fit_alignment: Dictiona
 		embedded_headgear is VisualInstance3D
 		and not (embedded_headgear as VisualInstance3D).visible
 	)
+	var chin_contact_error := float(fit_alignment.get("chin_contact_error", 999999.0))
+	var chin_rest_gap := float(fit_alignment.get("chin_rest_gap", -999999.0))
+	var chin_vertex_count := int(fit_alignment.get("chin_vertex_count", 0))
+	var chin_cup_mesh := String(fit_alignment.get("chin_cup_mesh", ""))
+	var chin_fit_valid := (
+		chin_contact_error < 0.05
+		and absf(chin_rest_gap - 0.8) < 0.05
+		and chin_vertex_count > 0
+		and not chin_cup_mesh.is_empty()
+	)
 	var valid_geometry := (
 		mesh_count > 0
 		and surface_count > 0
@@ -169,10 +179,10 @@ func _audit_equipment(player: Node3D, helmet_id: String, fit_alignment: Dictiona
 		and embedded_headgear_hidden
 		and fit_error < 12.0
 		and shell_part_found
-		and shell_center_error < 0.5
+		and chin_fit_valid
 	)
 	if not valid_geometry:
-		_failures.append("%s: helmet geometry/materials, replacement of embedded headgear, or shell/head alignment failed (fit_error=%.3f, shell_center_error=%.3f)." % [helmet_id, fit_error, shell_center_error])
+		_failures.append("%s: helmet geometry/materials, replacement headgear, or chin-to-cup fit failed (fit_error=%.3f, chin_contact_error=%.4f, chin_rest_gap=%.3f, chin_vertices=%d, cup_mesh=%s)." % [helmet_id, fit_error, chin_contact_error, chin_rest_gap, chin_vertex_count, chin_cup_mesh])
 
 	return {
 		"helmet_id": helmet_id,
@@ -191,138 +201,12 @@ func _audit_equipment(player: Node3D, helmet_id: String, fit_alignment: Dictiona
 		"head_bone_position_player_local": head_bone_position,
 		"head_top_position_player_local": head_top_position,
 		"head_center_position_player_local": head_center_position,
-		"player_mesh_geometry": _collect_mesh_geometry(player, player_inverse, true),
-		"player_chin_region": _collect_player_chin_region(player, player_inverse),
-		"helmet_contact_geometry": _collect_mesh_geometry(helmet_root, player_inverse, false),
+		"chin_contact_error": chin_contact_error,
+		"chin_rest_gap": chin_rest_gap,
+		"chin_anchor_player_local": fit_alignment.get("chin_anchor_player_local", Vector3.ZERO),
+		"chin_cup_mesh": chin_cup_mesh,
+		"chin_vertex_count": chin_vertex_count,
 	}
-
-
-func _collect_player_chin_region(player: Node3D, player_inverse: Transform3D) -> Dictionary:
-	var eye_nodes := player.find_children("*", "MeshInstance3D", true, false)
-	var eye_center := Vector3.ZERO
-	var eyes_found := false
-	for eye_variant in eye_nodes:
-		var eye_mesh := eye_variant as MeshInstance3D
-		if eye_mesh != null and eye_mesh.mesh != null and eye_mesh.name.to_lower() == "eyes":
-			var eye_box := _bounds_from_points(_mesh_points_in_player(eye_mesh, player_inverse))
-			eye_center = eye_box.get_center()
-			eyes_found = true
-			break
-	var body_mesh: MeshInstance3D
-	for body_variant in eye_nodes:
-		var candidate := body_variant as MeshInstance3D
-		if candidate != null and candidate.mesh != null and candidate.name.to_lower() == "body_2":
-			body_mesh = candidate
-			break
-	if body_mesh == null:
-		return {"ok": false, "error": "Body_2 face/body mesh not found.", "eyes_found": eyes_found}
-	var face_points: Array[Vector3] = []
-	for point in _mesh_points_in_player(body_mesh, player_inverse):
-		if point.y >= 150.0 and absf(point.x - eye_center.x) <= 10.0 and point.z >= eye_center.z - 2.0:
-			face_points.append(point)
-	if face_points.is_empty():
-		return {"ok": false, "error": "No upper-front face vertices found.", "eyes_found": eyes_found, "eye_center": eye_center}
-	var face_bounds := _bounds_from_points(face_points)
-	var min_y := face_points[0].y
-	for point in face_points:
-		min_y = minf(min_y, point.y)
-	var chin_points: Array[Vector3] = []
-	for point in face_points:
-		if point.y <= min_y + 1.0:
-			chin_points.append(point)
-	var chin_sum := Vector3.ZERO
-	for point in chin_points:
-		chin_sum += point
-	return {
-		"ok": true,
-		"eyes_found": eyes_found,
-		"eye_center": eye_center,
-		"face_vertex_count": face_points.size(),
-		"face_bounds_min": face_bounds.position,
-		"face_bounds_max": face_bounds.position + face_bounds.size,
-		"chin_vertex_count": chin_points.size(),
-		"chin_anchor": chin_sum / float(chin_points.size()),
-	}
-
-
-func _mesh_points_in_player(mesh_instance: MeshInstance3D, player_inverse: Transform3D) -> Array[Vector3]:
-	var points: Array[Vector3] = []
-	for surface_index in range(mesh_instance.mesh.get_surface_count()):
-		var arrays: Array = mesh_instance.mesh.surface_get_arrays(surface_index)
-		var vertices: Variant = arrays[Mesh.ARRAY_VERTEX]
-		if vertices is PackedVector3Array:
-			for vertex in vertices:
-				points.append(player_inverse * mesh_instance.global_transform * vertex)
-	return points
-
-func _collect_mesh_geometry(root: Node, player_inverse: Transform3D, include_all: bool) -> Array[Dictionary]:
-	var summaries: Array[Dictionary] = []
-	for mesh_variant in root.find_children("*", "MeshInstance3D", true, false):
-		var mesh_instance := mesh_variant as MeshInstance3D
-		if mesh_instance == null or mesh_instance.mesh == null:
-			continue
-		var node_name := mesh_instance.name.to_lower()
-		if not include_all:
-			var relevant := (
-				node_name.contains("chinstrap")
-				or node_name.contains("accessories")
-				or node_name.contains("shell")
-				or node_name.contains("facemask")
-			)
-			if not relevant:
-				continue
-		var points: Array[Vector3] = []
-		for surface_index in range(mesh_instance.mesh.get_surface_count()):
-			var arrays: Array = mesh_instance.mesh.surface_get_arrays(surface_index)
-			var vertices: Variant = arrays[Mesh.ARRAY_VERTEX]
-			if vertices is PackedVector3Array:
-				for vertex in vertices:
-					points.append(player_inverse * mesh_instance.global_transform * vertex)
-		if points.is_empty():
-			continue
-		var bounds := _bounds_from_points(points)
-		var min_y := points[0].y
-		var max_z := points[0].z
-		var min_y_point := points[0]
-		var max_z_point := points[0]
-		for point in points:
-			if point.y < min_y:
-				min_y = point.y
-				min_y_point = point
-			if point.z > max_z:
-				max_z = point.z
-				max_z_point = point
-		var bottom_band_sum := Vector3.ZERO
-		var bottom_band_count := 0
-		for point in points:
-			if point.y <= min_y + 1.5:
-				bottom_band_sum += point
-				bottom_band_count += 1
-		var bottom_band_center := bottom_band_sum / float(bottom_band_count) if bottom_band_count > 0 else min_y_point
-		summaries.append({
-			"name": mesh_instance.name,
-			"vertex_count": points.size(),
-			"bounds_min": bounds.position,
-			"bounds_max": bounds.position + bounds.size,
-			"bounds_center": bounds.get_center(),
-			"bounds_size": bounds.size,
-			"lowest_vertex": min_y_point,
-			"frontmost_vertex": max_z_point,
-			"bottom_band_center": bottom_band_center,
-		})
-	return summaries
-
-
-func _bounds_from_points(points: Array[Vector3]) -> AABB:
-	var bounds := AABB()
-	var has_point := false
-	for point in points:
-		if not has_point:
-			bounds = AABB(point, Vector3.ZERO)
-			has_point = true
-		else:
-			bounds = bounds.expand(point)
-	return bounds
 
 
 func _build_labels() -> void:
