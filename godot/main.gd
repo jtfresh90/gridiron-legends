@@ -3,8 +3,8 @@ extends Node3D
 
 const HALF_W := 26.66
 const TEAMS := {
-	"home": {"abbr": "BUF", "shell": Color("#00338d"), "mask": Color("#c60c30"), "num": Color.WHITE, "logo": "res://assets/logo_buf.png"},
-	"away": {"abbr": "MIA", "shell": Color("#f2f4f5"), "mask": Color("#008e97"), "num": Color("#008e97"), "logo": "res://assets/logo_mia.png"},
+	"home": {"abbr": "BUF", "shell": Color("#00338d"), "mask": Color("#c60c30"), "num": Color.WHITE, "sock": Color("#00338d"), "sock_band": Color("#c60c30"), "logo": "res://assets/logo_buf.png"},
+	"away": {"abbr": "MIA", "shell": Color("#f2f4f5"), "mask": Color("#008e97"), "num": Color("#008e97"), "sock": Color("#008e97"), "sock_band": Color("#fc4c02"), "logo": "res://assets/logo_mia.png"},
 }
 const HELMETS := ["xenith", "speedflex", "f7"]
 const SKINS := [Color("#f1c7a5"), Color("#c68e66"), Color("#8a5a36"), Color("#5f3d27")]
@@ -288,11 +288,15 @@ func _make_player(side: String, role: String, num: int, helmet: String) -> Playe
 	_lock_root_motion(p.anim)
 	var skel: Skeleton3D = model.find_children("*", "Skeleton3D", true, false)[0]
 	var body: MeshInstance3D = model.find_children("kit", "MeshInstance3D", true, false)[0]
+	body.mesh = _with_rest_height(body.mesh, side)
+	body.custom_aabb = AABB(Vector3(-130, -20, -130), Vector3(260, 260, 260))
 	var skin: Color = SKINS[randi() % SKINS.size()]
 	for i in body.mesh.get_surface_count():
 		var m: StandardMaterial3D = body.mesh.surface_get_material(i)
 		if m.resource_name.ends_with("401a09"):
-			body.set_surface_override_material(i, _flat(skin, 0.75))
+			body.set_surface_override_material(i, _leg_paint(side, skin))
+		elif m.resource_name.ends_with("000843"):
+			body.set_surface_override_material(i, _leg_paint(side, TEAMS[side].sock))
 	var team: Dictionary = TEAMS[side]
 	var head := _attach(skel, "mixamorigHead")
 	var h := _helmet(helmet, team)
@@ -300,7 +304,9 @@ func _make_player(side: String, role: String, num: int, helmet: String) -> Playe
 	# slightly wider than modelled for the old head, so the ears sit inside the shell
 	var centre := Vector3(0, 179.5, 1.0)
 	var grow := Transform3D(Basis.from_scale(Vector3(1.09, 1.04, 1.05)), Vector3.ZERO)
-	h.transform = _bind(body, skel, "mixamorigHead") * Transform3D(Basis(), centre) * grow * Transform3D(Basis(), -centre)
+	# the body sits a few cm off the origin the old helmets were built around
+	var off := Vector3(_head_centre_x(body.mesh), 0, 0)
+	h.transform = _bind(body, skel, "mixamorigHead") * Transform3D(Basis(), centre + off) * grow * Transform3D(Basis(), -centre)
 	var chest := _attach(skel, "mixamorigSpine2")
 	var bind := _bind(body, skel, "mixamorigSpine2")
 	var rest := bind.affine_inverse().origin   # bone position in mesh (cm) space
@@ -323,6 +329,63 @@ func _make_player(side: String, role: String, num: int, helmet: String) -> Playe
 		z += 0.9 * front
 		l.transform = bind * Transform3D(Basis(Vector3.UP, 0.0 if front > 0 else PI), Vector3(rest.x, y, z))
 	return p
+
+var _rest_meshes := {}
+var _paint_cache := {}
+
+# Skinned vertices move before the shader sees them, so keep each vertex's bind-pose height in UV2.
+func _with_rest_height(src: Mesh, side: String) -> ArrayMesh:
+	if _rest_meshes.has(side): return _rest_meshes[side]
+	var am := ArrayMesh.new()
+	for i in src.get_surface_count():
+		var arr := src.surface_get_arrays(i)
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var uv2 := PackedVector2Array()
+		uv2.resize(verts.size())
+		for k in verts.size():
+			uv2[k] = Vector2(verts[k].y, 0)
+		arr[Mesh.ARRAY_TEX_UV2] = uv2
+		var flags: int = src.surface_get_format(i) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, flags)
+		am.surface_set_material(i, src.surface_get_material(i))
+	_rest_meshes[side] = am
+	return am
+
+# Same sock layout as the web game's pro sock: white foot, a band, then team colour up to the knee.
+func _leg_paint(side: String, base: Color) -> ShaderMaterial:
+	var key := side + base.to_html()
+	if _paint_cache.has(key): return _paint_cache[key]
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode cull_disabled;
+uniform vec3 base : source_color;
+uniform vec3 top : source_color;
+uniform vec3 band : source_color;
+void fragment() {
+	float y = UV2.x;   // bind-pose height in cm
+	vec3 c = base;
+	if (y > 8.0 && y < 50.0) c = y < 34.3 ? vec3(0.9) : (y < 37.4 ? band : top);
+	ALBEDO = c;
+	ROUGHNESS = 0.8;
+}"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("base", base)
+	m.set_shader_parameter("top", TEAMS[side].sock)
+	m.set_shader_parameter("band", TEAMS[side].sock_band)
+	_paint_cache[key] = m
+	return m
+
+func _head_centre_x(mesh: Mesh) -> float:
+	var lo := INF
+	var hi := -INF
+	for i in mesh.get_surface_count():
+		if not mesh.surface_get_material(i).resource_name.begins_with("skin_tex_45"): continue
+		for v in mesh.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]:
+			if v.y > 174.0 and v.y < 190.0:
+				lo = min(lo, v.x)
+				hi = max(hi, v.x)
+	return 0.0 if lo > hi else (lo + hi) * 0.5
 
 func _attach(skel: Skeleton3D, bone: String) -> BoneAttachment3D:
 	var b := BoneAttachment3D.new()
@@ -733,6 +796,10 @@ func _demo() -> void:
 	cam.look_at(head)
 	for i in 4: await get_tree().process_frame
 	await _shot("3c_helmet_side")
+	cam.position = p.pos() + Vector3(0.6, 0.75, 1.9)
+	cam.look_at(p.pos() + Vector3(0, 0.55, 0))
+	for i in 4: await get_tree().process_frame
+	await _shot("3d_socks")
 	var lm := offense[0]
 	head = lm.pos() + Vector3(0, 1.3, 0)
 	set_process(true)
