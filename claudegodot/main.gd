@@ -23,13 +23,19 @@ class Player:
 	var held := 0.0
 	var mark: Player
 	var clip := ""
+	var busy := 0.0          # seconds left of a one-off action (throw, catch, dive, get-up)
+	var last := Vector3.ZERO
+	var vel := Vector3.ZERO
 	func pos() -> Vector3: return node.position
-	func play(c: String, rate := 1.0, loop := true) -> void:
-		if c == clip and loop: return
-		clip = c
-		var a := anim.get_animation(c)
-		a.loop_mode = Animation.LOOP_LINEAR if loop else Animation.LOOP_NONE
-		anim.play(c, 0.15, rate)
+	func play(c: String, rate := 1.0, blend := 0.18) -> void:
+		if c != clip:
+			clip = c
+			anim.play(c, blend)
+		anim.speed_scale = rate
+	func act(c: String, rate := 1.0, blend := 0.12) -> void:
+		clip = ""
+		play(c, rate, blend)
+		busy = anim.get_animation(c).length / rate
 	func face(dir: Vector3) -> void:
 		if dir.length_squared() > 0.001: node.rotation.y = lerp_angle(node.rotation.y, atan2(dir.x, dir.z), 0.25)
 
@@ -327,6 +333,56 @@ func _lock_root_motion(ap: AnimationPlayer) -> void:
 				var v: Vector3 = a.track_get_key_value(tr, k)
 				a.track_set_key_value(tr, k, Vector3(first.x, v.y, first.z))
 
+# The Mixamo downloads are long takes. Cut the part of each that fits a football moment and
+# turn it to face the way the player is facing: [source, from s, to s, turn deg, loop mode]
+const CUTS := {
+	"set": ["stance", 2.30, 2.50, 0, 2],        # three-point stance
+	"two": ["stance", 1.00, 1.10, 0, 2],        # receiver / corner two-point
+	"ready": ["stance", 1.22, 1.34, 0, 2],      # back, linebacker, safety
+	"qbset": ["throw", 0.00, 1.00, 0, 2],       # hands out for the snap, then scanning
+	"block": ["tackle", 0.00, 0.55, -100, 2],   # hands up, engaged
+	"dive": ["tackle", 0.75, 2.40, 180, 0],     # lunge and go down forwards
+	"pass": ["throw", 4.70, 6.20, 0, 0],        # wind, release (0.77 s in), follow through
+	"reach": ["rcatch", 0.05, 0.75, 0, 0],      # hands up for the ball (highest 0.45 s in)
+	"hit": ["fall", 0.80, 3.00, 0, 0],          # knocked over backwards
+	"rise": ["getup", 0.30, 2.40, 0, 0],
+}
+
+func _cut_clips(ap: AnimationPlayer) -> void:
+	for n in ["run", "jog", "back", "sl", "sr", "idle", "cheer"]:
+		ap.get_animation(n).loop_mode = Animation.LOOP_LINEAR
+	var lib := ap.get_animation_library("")
+	if lib.has_animation("set"):
+		return
+	for name in CUTS:
+		var c: Array = CUTS[name]
+		var src := ap.get_animation(c[0])
+		var a := Animation.new()
+		a.length = c[2] - c[1]
+		a.loop_mode = c[4]
+		var turn := Quaternion(Vector3.UP, deg_to_rad(c[3]))
+		var keys := int(ceil(a.length * 30.0))
+		for tr in src.get_track_count():
+			var type := src.track_get_type(tr)
+			if type != Animation.TYPE_ROTATION_3D and type != Animation.TYPE_POSITION_3D:
+				continue
+			var path := src.track_get_path(tr)
+			var hips := str(path).ends_with("mixamorigHips")
+			var out := a.add_track(type)
+			a.track_set_path(out, path)
+			for k in keys + 1:
+				var at: float = min(a.length, k / 30.0)
+				if type == Animation.TYPE_ROTATION_3D:
+					var q := src.rotation_track_interpolate(tr, c[1] + at)
+					a.rotation_track_insert_key(out, at, turn * q if hips else q)
+				else:
+					var v := src.position_track_interpolate(tr, c[1] + at)
+					# the fall take leaps head-high first; keep a hit on the ground
+					if hips and name == "hit":
+						v.y = min(v.y, src.position_track_interpolate(tr, c[1]).y)
+					a.position_track_insert_key(out, at, v)
+		lib.add_animation(name, a)
+
 func _make_player(side: String, role: String, num: int, helmet: String) -> Player:
 	var p := Player.new()
 	p.side = side
@@ -338,6 +394,7 @@ func _make_player(side: String, role: String, num: int, helmet: String) -> Playe
 	add_child(p.node)
 	p.anim = model.find_children("*", "AnimationPlayer", true, false)[0]
 	_lock_root_motion(p.anim)
+	_cut_clips(p.anim)
 	var skel: Skeleton3D = model.find_children("*", "Skeleton3D", true, false)[0]
 	var body: MeshInstance3D = model.find_children("kit", "MeshInstance3D", true, false)[0]
 	body.mesh = _with_rest_height(body.mesh, side)
@@ -474,10 +531,10 @@ func _reset_play() -> void:
 		_place(defense[i], Vector3(defs[i].x, 0, z + defs[i].y), PI)
 	for p in offense:
 		p.speed = {"QB": 6.4, "RB": 8.0, "WR1": 8.3, "WR2": 8.2, "WR3": 8.1, "TE": 6.8}.get(p.role, 5.0)
-		p.play("stance" if p.role not in ["QB","WR1","WR2","WR3"] else "idle")
+		p.play({"QB": "qbset", "RB": "ready", "WR1": "two", "WR2": "two", "WR3": "two"}.get(p.role, "set"), 1.0, 0.25)
 	for p in defense:
 		p.speed = 7.3 if p.role.begins_with("CB") or p.role.begins_with("S") else (6.8 if p.role.begins_with("LB") else 5.6)
-		p.play("stance" if p.role.begins_with("DL") else "idle")
+		p.play("set" if p.role.begins_with("DL") else ("two" if p.role.begins_with("CB") else "ready"), 1.0, 0.25)
 	_route(6, [Vector2(0,12), Vector2(7,22), Vector2(8,45)])
 	_route(7, [Vector2(0,7), Vector2(-6,9), Vector2(-16,10)])
 	_route(8, [Vector2(0,5), Vector2(10,14), Vector2(12,40)])
@@ -504,6 +561,9 @@ func _place(p: Player, at: Vector3, yaw: float) -> void:
 	p.mark = null
 	p.held = randf_range(1.6, 4.2)
 	p.clip = ""
+	p.busy = 0.0
+	p.last = at
+	p.vel = Vector3.ZERO
 
 func _route(i: int, legs: Array) -> void:
 	var p := offense[i]
@@ -534,10 +594,13 @@ func _throw(i: int) -> void:
 	if target.leg < target.route.size():
 		lead = (target.route[target.leg] - target.pos()).normalized() * target.speed
 	var dur: float = max(0.45, ball_from.distance_to(target.pos()) / 24.0)
-	ball_to = target.pos() + lead * dur + Vector3(0, 1.3, 0)
-	flight = 0.0
+	ball_to = target.pos() + lead * (dur + WINDUP) + Vector3(0, 1.3, 0)
+	flight = -WINDUP / dur
 	flight_len = dur
-	offense[9].play("throw", 3.0, false)
+	passer = offense[9]
+	var aim := ball_to - passer.pos()
+	passer.node.rotation.y = atan2(aim.x, aim.z)
+	passer.act("pass", 0.77 / WINDUP)
 	carrier = null
 	state = "air"
 	hand_btn.visible = false
@@ -547,6 +610,8 @@ func _dead(text: String, spot: float, incomplete := false) -> void:
 	state = "dead"
 	t = 0.0
 	msg.text = text
+	for p in offense + defense:
+		if not p.down and p.busy <= 0.0: p.play("idle", 1.0, 0.35)
 	for b in pass_btns: b.visible = false
 	hand_btn.visible = false
 	var gained := 0.0 if incomplete else spot - los
@@ -554,7 +619,7 @@ func _dead(text: String, spot: float, incomplete := false) -> void:
 		score += 7
 		msg.text = "TOUCHDOWN!"
 		_next_series()
-		for p in offense: p.play("cheer")
+		for p in offense: p.act("cheer")
 		return
 	los = clamp(los + gained, -49.0, 49.0)
 	to_go -= gained
@@ -573,16 +638,58 @@ func _next_series() -> void:
 	down = 1
 	to_go = 10.0
 
+# ---------------------------------------------------------------- animation
+const WINDUP := 0.4
+var passer: Player
+
+func _hand(p: Player) -> Vector3:
+	var sk: Skeleton3D = p.node.find_children("*", "Skeleton3D", true, false)[0]
+	return sk.global_transform * sk.get_bone_global_pose(sk.find_bone("mixamorigRightHand")).origin
+
+# Pick each free player's clip from how he is really moving relative to where he faces.
+func _animate(delta: float) -> void:
+	for p in offense + defense:
+		var moved: Vector3 = (p.pos() - p.last) / maxf(delta, 0.001)
+		p.last = p.pos()
+		p.vel = p.vel.lerp(moved, min(1.0, delta * 12.0))
+		if p.busy > 0.0:
+			p.busy -= delta
+			continue
+		if state == "presnap" or state == "dead":
+			continue
+		var speed := Vector2(p.vel.x, p.vel.z).length()
+		if speed < 3.5 and _engaged(p):
+			p.play("block")
+		elif speed < 0.7:
+			p.play("qbset" if p == offense[9] and p == carrier else ("ready" if p.side == "away" else "idle"), 1.0, 0.25)
+		else:
+			var rel := wrapf(atan2(p.vel.x, p.vel.z) - p.node.rotation.y, -PI, PI)
+			if abs(rel) < deg_to_rad(55):
+				if speed > (3.6 if p.clip == "run" else 4.4): p.play("run", clamp(speed / 6.0, 0.8, 1.35))
+				else: p.play("jog", clamp(speed / 3.0, 0.8, 1.4))
+			elif abs(rel) > deg_to_rad(125):
+				p.play("back", clamp(speed / 2.6, 0.8, 1.7))
+			else:
+				p.play("sl" if rel > 0 else "sr", clamp(speed / 2.4, 0.8, 1.6))
+
+func _engaged(p: Player) -> bool:
+	var i := offense.find(p)
+	var j := defense.find(p)
+	var block := {0: 1, 1: 0, 2: 2, 3: 0, 4: 3}
+	for oi in block:
+		if (oi == i or block[oi] == j) and offense[oi].pos().distance_to(defense[block[oi]].pos()) < 1.25:
+			return true
+	return false
+
 # ---------------------------------------------------------------- simulation
-func _move(p: Player, to: Vector3, mult := 1.0, delta := 0.016) -> bool:
+func _move(p: Player, to: Vector3, mult := 1.0, delta := 0.016, look := Vector3.ZERO) -> bool:
 	var d := to - p.node.position
 	d.y = 0
 	var dist := d.length()
 	if dist < 0.15: return true
 	var step: float = min(dist, p.speed * mult * delta)
 	p.node.position += d / dist * step
-	p.face(d)
-	p.play("run" if mult > 0.6 else "jog")
+	p.face(look if look != Vector3.ZERO else d)
 	return false
 
 func _input_dir() -> Vector2:
@@ -599,13 +706,12 @@ func _simulate(delta: float) -> void:
 			# camera looks toward +Z, so screen right is -X
 			var dir := Vector3(-v.x, 0, -v.y)
 			carrier.node.position += dir * carrier.speed * delta
-			carrier.face(dir)
-			carrier.play("run")
+			# a passer behind the line keeps his eyes downfield while dropping or sliding
+			var passing := carrier == offense[9] and carrier.pos().z < los and dir.z < 0.5
+			carrier.face(Vector3(0, 0, 1) if passing else dir)
 		elif carrier == offense[9]:
-			if t < 0.9: _move(carrier, carrier.start + Vector3(0, 0, -2.5), 0.55, delta)
-			else:
-				carrier.play("idle")
-				carrier.face(Vector3(0, 0, 1))
+			if t < 0.9: _move(carrier, carrier.start + Vector3(0, 0, -2.5), 0.55, delta, Vector3(0, 0, 1))
+			else: carrier.face(Vector3(0, 0, 1))
 		else:
 			_move(carrier, carrier.pos() + Vector3(0, 0, 3), 1.0, delta)
 		carrier.node.position.x = clamp(carrier.node.position.x, -HALF_W - 1, HALF_W + 1)
@@ -617,8 +723,6 @@ func _simulate(delta: float) -> void:
 		if p == carrier or (state == "air" and p == target): continue
 		if p.leg < p.route.size():
 			if _move(p, p.route[p.leg], 0.92, delta): p.leg += 1
-		else:
-			p.play("idle")
 	# line play: blockers stay between their rusher and the passer
 	var protect: Vector3 = carrier.pos() if carrier else offense[9].pos()
 	var block := {0: 1, 1: 0, 2: 2, 3: 0, 4: 3}
@@ -626,8 +730,7 @@ func _simulate(delta: float) -> void:
 		var o := offense[oi]
 		var d := defense[block[oi]]
 		var spot: Vector3 = d.pos() + (protect - d.pos()).normalized() * 0.85
-		_move(o, spot, 0.8, delta)
-		o.face(d.pos() - o.pos())
+		_move(o, spot, 0.8, delta, d.pos() - o.pos())
 	# defence
 	for i in 11:
 		var d := defense[i]
@@ -648,8 +751,10 @@ func _simulate(delta: float) -> void:
 			goal = d.start
 		if state == "air" and i >= 4:
 			goal = Vector3(ball_to.x, 0, ball_to.z)
-		if t > 0.25 and _move(d, goal, mult, delta):
-			d.play("idle")
+		# cover men backpedal off the line, eyes on the offence, before turning to run
+		var look := Vector3(0, 0, -1) if d.mark and t < 1.4 and goal.z > d.pos().z else Vector3.ZERO
+		if t > 0.25:
+			_move(d, goal, mult, delta, look)
 		if carrier and d.pos().distance_to(carrier.pos()) < 0.95 and t > 0.3 and (not blocked or d.held <= t):
 			_tackle(d)
 			return
@@ -660,9 +765,16 @@ func _simulate(delta: float) -> void:
 
 func _tackle(d: Player) -> void:
 	var c := carrier
-	d.face(c.pos() - d.pos())
-	d.play("tackle", 2.2, false)
-	c.play("fall", 2.2, false)
+	var to := c.pos() - d.pos()
+	d.node.rotation.y = atan2(to.x, to.z)
+	d.act("dive", 1.3)
+	d.down = true
+	# hit from the front: over backwards; from behind: down on his face
+	if c.node.global_transform.basis.z.dot(-to) > 0.0:
+		c.node.rotation.y = atan2(-to.x, -to.z)
+		c.act("hit", 1.5)
+	else:
+		c.act("dive", 1.3)
 	c.down = true
 	var gain := c.pos().z - los
 	var who := "SACK" if c == offense[9] and gain < 0 else "TACKLED"
@@ -680,11 +792,19 @@ func _separate() -> void:
 				all[j].node.position += push
 
 func _fly(delta: float) -> void:
+	var before := flight
 	flight += delta / flight_len
-	var k: float = min(flight, 1.0)
+	var k: float = clamp(flight, 0.0, 1.0)
+	_move(target, Vector3(ball_to.x, 0, ball_to.z), 1.0, delta)
+	if flight < 0.0:   # still in his hand
+		ball.position = _hand(passer)
+		return
+	if before < 0.0:
+		ball_from = _hand(passer)
 	ball.position = ball_from.lerp(ball_to, k) + Vector3(0, sin(k * PI) * flight_len * 2.6, 0)
 	ball.look_at(ball_to + Vector3(0.001, 0, 0.001), Vector3.UP)
-	_move(target, Vector3(ball_to.x, 0, ball_to.z), 1.0, delta)
+	if (1.0 - flight) * flight_len <= 0.3 and target.busy <= 0.0:
+		target.act("reach", 1.5)
 	if flight < 1.0: return
 	var reach := target.pos().distance_to(Vector3(ball_to.x, 0, ball_to.z))
 	var cover := 99.0
@@ -696,6 +816,7 @@ func _fly(delta: float) -> void:
 		_dead("BROKEN UP", los, true)
 	else:
 		carrier = target
+		carrier.busy = 0.12
 		target = null
 		state = "play"
 		msg.text = ""
@@ -709,8 +830,14 @@ func _process(delta: float) -> void:
 	elif state == "air":
 		_fly(delta)
 		if state == "air": _simulate(delta)
-	elif state == "dead" and t > 3.0:
-		_reset_play()
+	elif state == "dead":
+		for p in offense + defense:
+			if p.down and p.busy <= 0.0:
+				p.down = false
+				p.act("rise", 1.5, 0.3)
+		if t > 3.6:
+			_reset_play()
+	_animate(delta)
 	_hold_ball()
 	_camera(delta)
 	_place_pass_buttons()
@@ -830,7 +957,7 @@ func _demo() -> void:
 	# close-up of the models
 	set_process(false)
 	var p := offense[9]
-	p.play("idle")
+	p.play("idle", 1.0, 0.0)
 	cam.position = p.pos() + Vector3(0.9, 1.9, 2.6)
 	cam.look_at(p.pos() + Vector3(0, 1.35, 0))
 	for i in 8: await get_tree().process_frame
