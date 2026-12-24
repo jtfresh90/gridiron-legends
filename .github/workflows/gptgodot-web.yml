@@ -61,23 +61,29 @@ jobs:
           key: godot-4.8-stable-web-nothreads-release
 
       - name: Install matching single-threaded Web export template
+        shell: bash
         run: |
-          curl --fail --location --retry 3 --silent --show-error \
-            "https://downloads.godotengine.org/?flavor=stable&platform=templates&slug=export_templates.tpz&version=4.8" \
-            --output "$RUNNER_TEMP/godot-templates.tpz"
-          mkdir -p "$RUNNER_TEMP/godot-templates"
-          unzip -q "$RUNNER_TEMP/godot-templates.tpz" -d "$RUNNER_TEMP/godot-templates"
-          TEMPLATE_SOURCE="$RUNNER_TEMP/godot-templates/templates"
+          set -euo pipefail
           TEMPLATE_DEST="$HOME/.local/share/godot/export_templates/4.8.stable"
-          if [ ! -d "$TEMPLATE_SOURCE" ]; then
-            echo "Godot export template archive did not contain the expected templates/ directory."
-            find "$RUNNER_TEMP/godot-templates" -maxdepth 3 -type f -print
-            exit 1
-          fi
           mkdir -p "$TEMPLATE_DEST"
-          cp -a "$TEMPLATE_SOURCE/." "$TEMPLATE_DEST/"
+          if [ -s "$TEMPLATE_DEST/web_nothreads_release.zip" ]; then
+            echo "Using cached Godot 4.8 single-threaded Web release template."
+          else
+            curl --fail --location --retry 3 --silent --show-error \
+              "https://downloads.godotengine.org/?flavor=stable&platform=templates&slug=export_templates.tpz&version=4.8" \
+              --output "$RUNNER_TEMP/godot-templates.tpz"
+            mkdir -p "$RUNNER_TEMP/godot-templates"
+            unzip -q "$RUNNER_TEMP/godot-templates.tpz" -d "$RUNNER_TEMP/godot-templates"
+            TEMPLATE_SOURCE="$RUNNER_TEMP/godot-templates/templates"
+            if [ ! -d "$TEMPLATE_SOURCE" ]; then
+              echo "Godot export template archive did not contain the expected templates/ directory."
+              find "$RUNNER_TEMP/godot-templates" -maxdepth 3 -type f -print
+              exit 1
+            fi
+            cp -a "$TEMPLATE_SOURCE/." "$TEMPLATE_DEST/"
+          fi
           test -s "$TEMPLATE_DEST/web_nothreads_release.zip"
-          echo "Installed Godot 4.8 single-threaded Web release template."
+          echo "Godot 4.8 single-threaded Web release template is ready."
 
       - name: Import the project and run headless gameplay/equipment checks
         shell: bash
@@ -107,6 +113,15 @@ jobs:
           echo "$HELMET_OUTPUT"
           grep -q '"speedflex":true' <<< "$HELMET_OUTPUT"
           grep -q '"f7":true' <<< "$HELMET_OUTPUT"
+
+          EDITOR_OUTPUT="$("$GODOT_BIN" --headless --path godot res://scenes/player_equipment_editor.tscn --quit-after 3 2>&1)"
+          echo "$EDITOR_OUTPUT"
+          grep -q "PLAYER EQUIPMENT EDITOR READY:" <<< "$EDITOR_OUTPUT"
+          grep -q '"player_selector_count":22' <<< "$EDITOR_OUTPUT"
+          grep -q '"original_player_loaded":true' <<< "$EDITOR_OUTPUT"
+          grep -q '"helmet_preview_ok":true' <<< "$EDITOR_OUTPUT"
+          grep -Eq '"shell_surfaces":[1-9]' <<< "$EDITOR_OUTPUT"
+          grep -Eq '"facemask_surfaces":[1-9]' <<< "$EDITOR_OUTPUT"
 
       - name: Export gptgodot Web build
         run: |
@@ -205,6 +220,16 @@ jobs:
               await page.screenshot({ path: process.env.GITHUB_WORKSPACE + "/build/gptgodot/helmet-preview-browser.png" });
               console.log("GPTGODOT_HELMET_PREVIEW_BROWSER_CAPTURED");
 
+              // Open the full per-player equipment editor and capture its real
+              // Godot UI with the imported player and original helmet attached.
+              await page.reload({ waitUntil: "domcontentloaded", timeout: 60000 });
+              await page.locator("#status").waitFor({ state: "detached", timeout: 180000 });
+              await page.waitForTimeout(1500);
+              await page.mouse.click(640, 173);
+              await page.waitForTimeout(5000);
+              await page.screenshot({ path: process.env.GITHUB_WORKSPACE + "/build/gptgodot/player-equipment-editor-browser.png" });
+              console.log("GPTGODOT_PLAYER_EQUIPMENT_EDITOR_BROWSER_CAPTURED");
+
               if (browserErrors.length) {
                 throw new Error("Browser reported errors:\\n" + browserErrors.join("\\n"));
               }
@@ -229,6 +254,7 @@ jobs:
             build/gptgodot/browser-smoke.png
             build/gptgodot/match-field-browser.png
             build/gptgodot/helmet-preview-browser.png
+            build/gptgodot/player-equipment-editor-browser.png
           if-no-files-found: error
           retention-days: 30
 
@@ -254,6 +280,19 @@ jobs:
             echo "The published gptgodot build is already current."
           else
             git commit -m "Publish gptgodot Godot Web preview"
-            git push origin HEAD:gh-pages
+            published=0
+            for attempt in 1 2 3; do
+              if git push origin HEAD:gh-pages; then
+                published=1
+                break
+              fi
+              echo "gh-pages advanced during publish; safely rebasing gptgodot-only update (attempt $attempt/3)."
+              git fetch origin gh-pages
+              git rebase FETCH_HEAD
+            done
+            if [ "$published" -ne 1 ]; then
+              echo "Could not publish gptgodot after three safe retries."
+              exit 1
+            fi
           fi
           echo "Preview URL: https://jtfresh90.github.io/gridiron-legends/gptgodot/"
