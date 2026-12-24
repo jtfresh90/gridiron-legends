@@ -89,6 +89,7 @@ func _audit_equipment(player: Node3D, helmet_id: String) -> Dictionary:
 		return {"helmet_id": helmet_id, "ok": false, "error": "No player skeleton after instantiation."}
 	var skeleton := skeleton_nodes[0] as Skeleton3D
 	var head_index := skeleton.find_bone(HelmetEquipment.HEAD_BONE_NAME)
+	var head_top_index := skeleton.find_bone("mixamorigHeadTop_End")
 	var attachment := skeleton.get_node_or_null(HelmetEquipment.ATTACHMENT_NAME) as BoneAttachment3D
 	if head_index < 0 or attachment == null:
 		return {"helmet_id": helmet_id, "ok": false, "error": "Head bone attachment was not created."}
@@ -125,12 +126,48 @@ func _audit_equipment(player: Node3D, helmet_id: String) -> Dictionary:
 	var bounds_size := combined_bounds.size if has_bounds else Vector3.ZERO
 	var skeleton_to_player := player_inverse * skeleton.global_transform
 	var head_bone_position := skeleton_to_player * skeleton.get_bone_global_pose(head_index).origin
-	var head_top_index := skeleton.find_bone("mixamorigHeadTop_End")
+	var head_top_position := Vector3.ZERO
+	var head_center_position := head_bone_position
+	if head_top_index >= 0:
+		head_top_position = skeleton_to_player * skeleton.get_bone_global_pose(head_top_index).origin
+		head_center_position = head_bone_position.lerp(head_top_position, 0.5)
 	var fit_error := 999999.0
 	if head_top_index >= 0 and has_bounds:
-		var head_top_position := skeleton_to_player * skeleton.get_bone_global_pose(head_top_index).origin
-		var head_center_position := head_bone_position.lerp(head_top_position, 0.5)
 		fit_error = combined_bounds.get_center().distance_to(head_center_position)
+
+	# Log actual per-part centers in player space. The aggregate helmet center
+	# alone can hide a shell/facemask offset because those parts have different
+	# vertical extents and pivots in the source FBX.
+	var helmet_parts: Array[Dictionary] = []
+	for mesh_variant in mesh_nodes:
+		var part := mesh_variant as MeshInstance3D
+		if part == null or part.mesh == null:
+			continue
+		var part_bounds := part.get_aabb()
+		var part_points: Array[Vector3] = []
+		for corner_index in range(8):
+			part_points.append(player_inverse * part.global_transform * part_bounds.get_endpoint(corner_index))
+		var part_box := _bounds_from_points(part_points)
+		helmet_parts.append({
+			"name": part.name,
+			"center": part_box.get_center(),
+			"size": part_box.size,
+		})
+	var player_parts: Array[Dictionary] = []
+	for mesh_variant in player.find_children("*", "MeshInstance3D", true, false):
+		var part := mesh_variant as MeshInstance3D
+		if part == null or part.mesh == null or part == helmet_root:
+			continue
+		var part_bounds := part.get_aabb()
+		var part_points: Array[Vector3] = []
+		for corner_index in range(8):
+			part_points.append(player_inverse * part.global_transform * part_bounds.get_endpoint(corner_index))
+		var part_box := _bounds_from_points(part_points)
+		player_parts.append({
+			"name": part.name,
+			"center": part_box.get_center(),
+			"size": part_box.size,
+		})
 
 	var embedded_headgear := player.find_child("covers", true, false)
 	var embedded_headgear_hidden := (
@@ -159,17 +196,26 @@ func _audit_equipment(player: Node3D, helmet_id: String) -> Dictionary:
 		"fit_error": fit_error,
 		"embedded_headgear_hidden": embedded_headgear_hidden,
 		"bounds_size_player_local": [bounds_size.x, bounds_size.y, bounds_size.z],
-		"bounds_center_player_local": [
-			combined_bounds.get_center().x,
-			combined_bounds.get_center().y,
-			combined_bounds.get_center().z,
-		] if has_bounds else [0.0, 0.0, 0.0],
-		"head_bone_position_player_local": [
-			head_bone_position.x,
-			head_bone_position.y,
-			head_bone_position.z,
-		],
+		"bounds_center_player_local": combined_bounds.get_center() if has_bounds else Vector3.ZERO,
+		"head_bone_position_player_local": head_bone_position,
+		"head_top_position_player_local": head_top_position,
+		"head_center_position_player_local": head_center_position,
+		"helmet_root_position_player_local": player_inverse * helmet_root.global_transform.origin,
+		"helmet_parts_player_local": helmet_parts,
+		"player_parts_player_local": player_parts,
 	}
+
+
+func _bounds_from_points(points: Array[Vector3]) -> AABB:
+	var bounds := AABB()
+	var has_point := false
+	for point in points:
+		if not has_point:
+			bounds = AABB(point, Vector3.ZERO)
+			has_point = true
+		else:
+			bounds = bounds.expand(point)
+	return bounds
 
 
 func _build_labels() -> void:
