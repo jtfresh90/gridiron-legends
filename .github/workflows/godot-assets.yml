@@ -85,6 +85,7 @@ jobs:
               "anims.glb": (None, None),
               "fab_scifi.glb": (8, 1110),
               "fab_stage.glb": (9, 3146),
+              "fab_cap.glb": (1, 894),
           }
           for name, (expected_parts, expected_triangles) in expected.items():
               path = root / name
@@ -173,7 +174,7 @@ jobs:
 
       - name: Stage original full-quality player, commentators, and studio geometry
         run: |
-          mkdir -p godot/assets/characters godot/assets/characters/sideline godot/assets/commentators godot/assets/animations/fbx godot/assets/equipment/helmets/fbx godot/assets/studio
+          mkdir -p godot/assets/characters godot/assets/characters/sideline godot/assets/commentators godot/assets/animations/fbx godot/assets/equipment/helmets/fbx godot/assets/equipment/caps godot/assets/studio
           cp godot/assets/converted/peopleanim2_player.json godot/assets/animations/
           cp godot/assets/converted/peopleanim2_sideliners.json godot/assets/animations/
           cp godot/assets/converted/mixamo82.json godot/assets/animations/
@@ -205,6 +206,7 @@ jobs:
           done
           cp godot/assets/converted/fab_scifi.glb godot/assets/studio/fab_scifi.glb
           cp godot/assets/converted/fab_stage.glb godot/assets/studio/fab_stage.glb
+          cp godot/assets/converted/fab_cap.glb godot/assets/equipment/caps/fab_cap.glb
 
       - name: Install Godot 4.8 stable
         run: |
@@ -371,7 +373,7 @@ jobs:
           sudo apt-get install -y xvfb libgl1-mesa-dri
           export GL_SCREENSHOT_DIR="$GITHUB_WORKSPACE/godot/screenshots"
           mkdir -p "$GL_SCREENSHOT_DIR"
-          for scene in player_preview helmet_player_preview player_animation_preview commentator_preview sideline_character_preview studio_geometry_preview gameplay/match_field_vertical_slice; do
+          for scene in player_preview helmet_player_preview headwear_preview player_animation_preview commentator_preview sideline_character_preview studio_geometry_preview gameplay/match_field_vertical_slice; do
             echo "Rendering screenshot for $scene"
             xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 \
               "$GODOT_BIN" --path godot \
@@ -391,6 +393,7 @@ jobs:
           expected = [
               "player_model.png",
               "helmet_models.png",
+              "headwear_models.png",
               "player_animation.png",
               "commentators.png",
               "sideline_cast.png",
