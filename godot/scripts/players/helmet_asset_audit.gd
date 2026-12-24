@@ -51,14 +51,14 @@ func _ready() -> void:
 			for surface_index in range(mesh.get_surface_count()):
 				surfaces += 1
 				var material := mesh_instance.get_active_material(surface_index)
-			var surface_name: String = mesh.surface_get_name(surface_index)
-			surface_details.append({
-				"mesh_node": mesh_instance.name,
-				"surface_name": surface_name,
-				"material_name": material.resource_name if material != null else "<null>",
-				"material_type": material.get_class() if material != null else "null",
-			})
-			if material != null:
+				var surface_name: String = mesh.surface_get_name(surface_index)
+				surface_details.append({
+					"mesh_node": mesh_instance.name,
+					"surface_name": surface_name,
+					"material_name": material.resource_name if material != null else "<null>",
+					"material_type": material.get_class() if material != null else "null",
+				})
+				if material != null:
 					material_surfaces += 1
 					if material is StandardMaterial3D and (material as StandardMaterial3D).albedo_texture != null:
 						textures_found += 1
