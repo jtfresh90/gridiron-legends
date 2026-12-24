@@ -79,7 +79,7 @@ func _build_world() -> void:
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
 	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color("#7fa9d8")
+	e.background_color = Color("#8f7590")
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color("#c9d4e8")
 	e.ambient_light_energy = 0.75
@@ -111,18 +111,58 @@ func _xform_to(n: Node, root: Node) -> Transform3D:
 		n = n.get_parent()
 	return x
 
+func _matrix(e: Array) -> Transform3D:
+	return Transform3D(Basis(Vector3(e[0], e[1], e[2]), Vector3(e[4], e[5], e[6]), Vector3(e[8], e[9], e[10])), Vector3(e[12], e[13], e[14]))
+
+# The stadium is the web game's own scene (test90): field, stands, seats, boards, props and sideline people.
+const SCENE_SHIFT := Vector3(0, 0, 50)
+
+func _build_field() -> void:
+	# the web game's own field painting (7 yd apron around the 100 yd field and end zones)
+	var mi := MeshInstance3D.new()
+	var q := PlaneMesh.new()
+	q.size = Vector2(53.33 + 14.0, 134.0)
+	mi.mesh = q
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load("res://assets/field.png")
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.roughness = 1.0
+	mi.material_override = m
+	mi.position.y = 0.01
+	mi.rotation.y = PI   # midfield logo reads upright from behind the offense
+	add_child(mi)
+
 func _build_stadium() -> void:
-	# The exported stadium is ~1700 small meshes; merge them by material to keep draw calls low.
-	var src: Node3D = load("res://assets/stadium.glb").instantiate()
+	var src: Node3D = load("res://assets/env.glb").instantiate()
+	var insts := {}
+	for d in JSON.parse_string(FileAccess.get_file_as_string("res://assets/inst.json")):
+		insts[d.id] = d.m
 	var tools := {}
 	for m in src.find_children("*", "MeshInstance3D", true, false):
+		if insts.has(str(m.name)):
+			var list: Array = insts[str(m.name)]
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = m.mesh
+			mm.instance_count = list.size()
+			for i in list.size():
+				mm.set_instance_transform(i, _matrix(list[i]).translated(SCENE_SHIFT))
+			var mi := MultiMeshInstance3D.new()
+			mi.multimesh = mm
+			add_child(mi)
+			continue
+		var x: Transform3D = _xform_to(m, src).translated(SCENE_SHIFT)
 		for i in m.mesh.get_surface_count():
 			var mat: Material = m.mesh.surface_get_material(i)
+			if mat is BaseMaterial3D and mat.resource_name.begins_with("unlit"):
+				mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			# one batch per material and vertex layout, split into 40-unit cells so off-screen parts are culled
 			var fmt: int = m.mesh.surface_get_format(i) & (Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_TEX_UV | Mesh.ARRAY_FORMAT_COLOR)
-			var key := [mat, fmt]
+			var at: Vector3 = x * m.get_aabb().get_center()
+			var key := [mat, fmt, Vector2i(floori(at.x / 40.0), floori(at.z / 40.0))]
 			if not tools.has(key):
 				tools[key] = SurfaceTool.new()
-			tools[key].append_from(m.mesh, i, _xform_to(m, src))
+			tools[key].append_from(m.mesh, i, x)
 	for key in tools:
 		var mi := MeshInstance3D.new()
 		mi.mesh = tools[key].commit()
@@ -130,97 +170,109 @@ func _build_stadium() -> void:
 		add_child(mi)
 	src.free()
 
-func _slab(x: float, z: float, w: float, l: float, y: float, c: Color) -> void:
-	var mi := MeshInstance3D.new()
-	var q := PlaneMesh.new()
-	q.size = Vector2(w, l)
-	mi.mesh = q
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.roughness = 1.0
-	mi.material_override = m
-	mi.position = Vector3(x, y, z)
-	add_child(mi)
-
-func _paint(text: String, at: Vector3, yaw: float, px: float, c: Color) -> void:
-	var l := Label3D.new()
-	l.text = text
-	l.font_size = 160
-	l.outline_size = 0
-	l.pixel_size = px
-	l.modulate = c
-	l.shaded = true
-	l.double_sided = false
-	l.position = at
-	l.rotation = Vector3(-PI / 2, yaw, 0)
-	add_child(l)
-
-func _build_field() -> void:
-	_slab(0, 0, HALF_W * 2 + 10, 130, 0.045, Color("#2f6b2c"))
-	for i in 20:
-		_slab(0, -47.5 + i * 5, HALF_W * 2, 5, 0.05, Color("#35792f") if i % 2 == 0 else Color("#3d8736"))
-	for end in [-1.0, 1.0]:
-		_slab(0, end * 55, HALF_W * 2, 10, 0.05, TEAMS.home.shell)
-		_paint("BUFFALO", Vector3(0, 0.07, end * 55), PI if end > 0 else 0.0, 0.04, Color.WHITE)
-		_slab(end * HALF_W, 0, 0.25, 120, 0.062, Color.WHITE)
-		_slab(0, end * 60, HALF_W * 2, 0.25, 0.062, Color.WHITE)
-	for y in range(-50, 51, 5):
-		_slab(0, y, HALF_W * 2, 0.2 if y % 50 == 0 else 0.11, 0.06, Color.WHITE)
-	for y in range(-49, 50):
-		for x in [-HALF_W + 0.6, -3.1, 3.1, HALF_W - 0.6]:
-			_slab(x, y, 0.65, 0.07, 0.061, Color.WHITE)
-	for y in range(-40, 41, 10):
-		for side in [-1.0, 1.0]:
-			_paint(str(50 - abs(y)), Vector3(side * 17.0, 0.07, y), -side * PI / 2, 0.012, Color.WHITE)
-
-func _fan_texture() -> ImageTexture:
-	var img := Image.create(32, 48, false, Image.FORMAT_RGBA8)
-	for y in 48:
-		for x in 32:
-			if Vector2(x - 15.5, y - 11).length() < 7.5:
-				img.set_pixel(x, y, Color(0, 1, 0, 1))          # head
-			elif y > 18 and abs(x - 15.5) < min(13.0, 6.0 + (y - 18) * 1.4):
-				img.set_pixel(x, y, Color(1, 0, 0, 1))          # shirt
-	return ImageTexture.create_from_image(img)
-
+# The fans are the web game's impostor atlas (its own fan models, pre-rendered) recoloured per fan.
 func _build_crowd() -> void:
-	var fans: Array = JSON.parse_string(FileAccess.get_file_as_string("res://assets/crowd.json"))
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/fans.json"))
+	var fans: Array = data.fans
+	var keys: Array = data.cards.keys()
+	var rect := PackedVector4Array()
+	var cell := PackedVector2Array()
+	for k in keys:
+		var c: Array = data.cards[k]
+		rect.append(Vector4(c[0], c[1], c[2], c[3]))
+		cell.append(Vector2(c[4], c[5]))
+	var lv := PackedVector3Array()
+	var lk := PackedVector3Array()
+	for l in data.lv:
+		lv.append(Vector3(l[0][0], l[0][1], l[0][2]))
+		lk.append(Vector3(l[1][0], l[1][1], l[1][2]))
+	const W := 1000   # texels per row: five per fan
+	var img := Image.create(W, int(ceil(fans.size() * 5.0 / W)), false, Image.FORMAT_RGBAF)
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.95, 1.4)
-	quad.center_offset = Vector3(0, 0.7, 0)
-	var sh := Shader.new()
-	sh.code = """shader_type spatial;
-render_mode unshaded, cull_disabled;
-uniform sampler2D tex : filter_linear;
-varying vec3 shirt;
-varying vec3 skin;
-void vertex() {
-	shirt = COLOR.rgb;
-	float h = fract(float(INSTANCE_ID) * 0.6180339);
-	skin = mix(vec3(0.75, 0.50, 0.34), vec3(0.16, 0.08, 0.04), h);
-	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], vec4(0.0, 1.0, 0.0, 0.0), vec4(normalize(cross(INV_VIEW_MATRIX[0].xyz, vec3(0.0, 1.0, 0.0))), 0.0), MODEL_MATRIX[3]);
-}
-void fragment() {
-	vec4 c = texture(tex, UV);
-	if (c.a < 0.5) discard;
-	ALBEDO = c.r > 0.5 ? shirt * 0.85 : skin;
-}"""
-	var mat := ShaderMaterial.new()
-	mat.shader = sh
-	mat.set_shader_parameter("tex", _fan_texture())
-	quad.material = mat
+	quad.size = Vector2(1, 1)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
 	mm.mesh = quad
 	mm.instance_count = fans.size()
 	for i in fans.size():
 		var f: Array = fans[i]
-		mm.set_instance_transform(i, Transform3D(Basis(), Vector3(f[0], f[1], f[2])))
-		var c := Color.from_string(str(f[4]), Color(0.6, 0.6, 0.65))
-		mm.set_instance_color(i, c.srgb_to_linear())
+		mm.set_instance_transform(i, Transform3D(Basis(), Vector3(f[0], f[1], f[2]) + SCENE_SHIFT))
+		var texels: Array[Color] = []
+		for j in 4:
+			var v := int(f[6 + j])
+			texels.append(Color(((v >> 16) & 255) / 255.0, ((v >> 8) & 255) / 255.0, (v & 255) / 255.0))
+		var key: String = str(f[5]) + str(int(f[4]))
+		var card: int = max(0, keys.find(key))
+		texels.append(Color(card, f[3], randf() * TAU, randf_range(4.0, 7.0) if f[5] == "cheer" else 0.0))
+		for j in 5:
+			var n := i * 5 + j
+			img.set_pixel(n % W, n / W, texels[j])
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, cull_disabled;
+uniform sampler2D col : filter_linear_mipmap;
+uniform sampler2D msk : filter_linear_mipmap;
+uniform sampler2D info : filter_nearest;
+uniform vec4 rect[24];
+uniform vec2 cells[24];
+uniform vec3 lv[3];
+uniform vec3 lk[3];
+varying flat vec3 vS; varying flat vec3 vP; varying flat vec3 vK; varying flat vec3 vH;
+varying flat int kind;
+varying vec2 atlas;
+vec3 to_srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+vec4 texel(int n) { return texelFetch(info, ivec2(n % 1000, n / 1000), 0); }
+void vertex() {
+	int b = INSTANCE_ID * 5;
+	// the exported fan colours are linear; the blend below works in sRGB
+	vS = to_srgb(texel(b).rgb); vP = to_srgb(texel(b + 1).rgb); vK = to_srgb(texel(b + 2).rgb); vH = to_srgb(texel(b + 3).rgb);
+	vec4 d = texel(b + 4);
+	int card = int(d.x + 0.5);
+	vec4 r = rect[card];
+	kind = int(cells[card].y * 3.0 + 0.5);
+	vec3 centre = MODEL_MATRIX[3].xyz;
+	vec3 to_cam = CAMERA_POSITION_WORLD - centre; to_cam.y = 0.0; to_cam = normalize(to_cam + vec3(0.0001, 0.0, 0.0));
+	vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), to_cam));
+	float hop = d.w > 0.0 ? max(0.0, sin(TIME * d.w + d.z)) * 0.08 : 0.0;
+	float x = mix(r.x, r.y, UV.x) * d.y;
+	float y = mix(r.z, r.w, 1.0 - UV.y) * d.y + hop;
+	vec3 world = centre + right * x + vec3(0.0, y, 0.0);
+	vec2 lu = UV; if (d.z > 3.14) lu.x = 1.0 - lu.x;
+	atlas = vec2(cells[card].x + lu.x / 8.0, 1.0 - (cells[card].y + (1.0 - lu.y) / 3.0));
+	MODELVIEW_MATRIX = mat4(1.0);
+	VERTEX = (VIEW_MATRIX * vec4(world, 1.0)).xyz;
+}
+vec3 to_linear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
+void fragment() {
+	vec4 b = texture(col, atlas);
+	if (b.a < 0.5) discard;
+	vec3 sc = to_srgb(b.rgb / max(b.a, 0.001));
+	vec4 mk = texture(msk, atlas);
+	float l = dot(sc, vec3(0.3, 0.59, 0.11));
+	vec3 o = sc;
+	if (mk.r > 0.5) o = vS * clamp(l / lv[kind].x, 0.5, 1.35);
+	else if (mk.g > 0.5) o = vP * clamp(l / lv[kind].y, 0.5, 1.7);
+	else if (mk.b > 0.5) o = vH * min(1.6, l / lv[kind].z) + 0.02;
+	else {
+		float mx = max(sc.r, max(sc.g, sc.b)), mn = min(sc.r, min(sc.g, sc.b));
+		float s = mx > 0.0 ? (mx - mn) / mx : 0.0;
+		if (sc.r > sc.g && sc.g >= sc.b * 0.85 && s > 0.18 && s < 0.72 && mx > 0.25) o = max(sc * vK / lk[kind], vK * 0.6);
+	}
+	ALBEDO = to_linear(clamp(o, 0.0, 1.0));
+}"""
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("col", load("res://assets/fan_col.png"))
+	mat.set_shader_parameter("msk", load("res://assets/fan_msk.png"))
+	mat.set_shader_parameter("info", ImageTexture.create_from_image(img))
+	mat.set_shader_parameter("rect", rect)
+	mat.set_shader_parameter("cells", cell)
+	mat.set_shader_parameter("lv", lv)
+	mat.set_shader_parameter("lk", lk)
+	quad.material = mat
 	var inst := MultiMeshInstance3D.new()
 	inst.multimesh = mm
+	inst.custom_aabb = AABB(Vector3(-160, -40, -160), Vector3(320, 120, 320))
 	add_child(inst)
 
 # ---------------------------------------------------------------- players
