@@ -65,6 +65,7 @@ jobs:
           python godot/tools/convert_fab_geometry.py \
             --source godot/source_assets/testgpt_models/fab_scifi.js \
             --source godot/source_assets/testgpt_models/fab_stage.js \
+            --source ios-app/www/models/fab_cap.js \
             --output-dir godot/assets/converted
 
       - name: Validate hero rigs and original studio geometry
