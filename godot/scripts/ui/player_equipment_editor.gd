@@ -23,6 +23,7 @@ var _current_helmet_id := "speedflex"
 var _is_home_player := true
 var _loading_controls := false
 var _has_unsaved_changes := false
+var _last_preview_result: Dictionary = {}
 
 
 func _ready() -> void:
@@ -31,6 +32,15 @@ func _ready() -> void:
 	_build_editor_ui()
 	_populate_player_selector()
 	_load_player(0)
+	var appearance: Dictionary = _last_preview_result.get("appearance", {})
+	print("PLAYER EQUIPMENT EDITOR READY: ", JSON.stringify({
+		"player_selector_count": _player_selector.item_count,
+		"original_player_loaded": _preview_player != null,
+		"helmet_preview_ok": bool(_last_preview_result.get("ok", false)),
+		"selected_player_id": _current_player_id,
+		"helmet_id": _current_helmet_id,
+		"appearance": appearance,
+	}))
 
 
 func _create_preview_player() -> void:
@@ -245,6 +255,7 @@ func _apply_preview() -> void:
 		_current_helmet_id,
 		_collect_options()
 	)
+	_last_preview_result = result
 	if not bool(result.get("ok", false)):
 		_status_label.text = "PREVIEW ERROR: " + String(result.get("error", "Unknown helmet error"))
 		return
