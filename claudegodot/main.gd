@@ -140,10 +140,17 @@ func _build_field() -> void:
 	mi.rotation.y = PI   # midfield logo reads upright from behind the offense
 	add_child(mi)
 
+# the structure (swapped by the Stadium option) and the sideline people (always there)
 func _build_stadium() -> void:
-	var src: Node3D = load("res://assets/env.glb").instantiate()
+	home_insts = JSON.parse_string(FileAccess.get_file_as_string("res://assets/inst.json"))
+	stadium_node = _assemble(load("res://assets/env.glb").instantiate(), home_insts)
+	_assemble(load("res://assets/people.glb").instantiate(), [])
+
+func _assemble(src: Node3D, inst_list: Array) -> Node3D:
+	var parent := Node3D.new()
+	add_child(parent)
 	var insts := {}
-	for d in JSON.parse_string(FileAccess.get_file_as_string("res://assets/inst.json")):
+	for d in inst_list:
 		insts[d.id] = d.m
 	var tools := {}
 	for m in src.find_children("*", "MeshInstance3D", true, false):
@@ -157,7 +164,7 @@ func _build_stadium() -> void:
 				mm.set_instance_transform(i, _matrix(list[i]).translated(SCENE_SHIFT))
 			var mi := MultiMeshInstance3D.new()
 			mi.multimesh = mm
-			add_child(mi)
+			parent.add_child(mi)
 			continue
 		var x: Transform3D = _xform_to(m, src).translated(SCENE_SHIFT)
 		for i in m.mesh.get_surface_count():
@@ -175,12 +182,15 @@ func _build_stadium() -> void:
 		var mi := MeshInstance3D.new()
 		mi.mesh = tools[key].commit()
 		mi.material_override = key[0]
-		add_child(mi)
+		parent.add_child(mi)
 	src.free()
+	return parent
 
 # The fans are the web game's impostor atlas (its own fan models, pre-rendered) recoloured per fan.
 func _build_crowd() -> void:
-	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/fans.json"))
+	crowd_node = _make_crowd(JSON.parse_string(FileAccess.get_file_as_string("res://assets/fans.json")))
+
+func _make_crowd(data: Dictionary) -> MultiMeshInstance3D:
 	var fans: Array = data.fans
 	var keys: Array = data.cards.keys()
 	var rect := PackedVector4Array()
@@ -284,6 +294,7 @@ void fragment() {
 	inst.multimesh = mm
 	inst.custom_aabb = AABB(Vector3(-160, -40, -160), Vector3(320, 120, 320))
 	add_child(inst)
+	return inst
 
 # ---------------------------------------------------------------- players
 func _flat(c: Color, rough := 0.6) -> StandardMaterial3D:
@@ -1013,10 +1024,27 @@ func _demo() -> void:
 		_apply_stadium()
 		await _wait(1.2)
 		await _shot("8_" + set_of[0] + "_" + set_of[1])
+	opts.time = "dusk"
+	opts.wx = "clear"
+	opts.surf = "grass"
+	for v in ["small", "horseshoe", "tiers", "dome", "retract", "glass", "home"]:
+		_choose("venue", v)
+		while venue_busy: await get_tree().process_frame
+		await _wait(0.5)
+		await _shot("9_" + v)
+		set_process(false)
+		var keep := cam.transform
+		cam.position = Vector3(0, 55, -105)
+		cam.look_at(Vector3(0, 0, 5))
+		for i in 4: await get_tree().process_frame
+		await _shot("9w_" + v)
+		cam.transform = keep
+		set_process(true)
 	get_tree().quit()
 
 # ---------------------------------------------------------------- stadium options (same names as the web editor)
 const CHOICES := [
+	["venue", "Stadium", [["home", "Home"], ["small", "Small"], ["horseshoe", "Horseshoe"], ["tiers", "Three decks"], ["dome", "Dome"], ["retract", "Retractable"], ["glass", "Glass roof"]]],
 	["time", "Time", [["day", "Day"], ["dusk", "Dusk"], ["night", "Night"]]],
 	["wx", "Weather", [["clear", "Clear"], ["partly", "Partly cloudy"], ["overcast", "Overcast"], ["rain", "Rain"], ["snow", "Snow"], ["fog", "Fog"]]],
 	["surf", "Surface", [["grass", "Grass"], ["turf", "Artificial turf"], ["concrete", "Concrete"], ["dirt", "Dirt"]]],
@@ -1025,7 +1053,7 @@ const CHOICES := [
 ]
 const SAVE := "user://stadium.cfg"
 
-var opts := {"time": "dusk", "wx": "clear", "surf": "grass", "pat": "stripes", "mid": "1"}
+var opts := {"venue": "home", "time": "dusk", "wx": "clear", "surf": "grass", "pat": "stripes", "mid": "1"}
 var sky_env: Environment
 var sun: DirectionalLight3D
 var field_mat: StandardMaterial3D
@@ -1034,6 +1062,12 @@ var fall_fx: CPUParticles3D
 var menu: Control
 var menu_btn: Button
 var chips := {}
+var stadium_node: Node3D
+var crowd_node: MultiMeshInstance3D
+var home_insts: Array
+var venue := "home"        # the one on screen
+var venue_busy := false
+var venue_note: Label
 
 func _build_stadium_menu() -> void:
 	var saved := ConfigFile.new()
@@ -1076,6 +1110,9 @@ func _build_stadium_menu() -> void:
 			b.pressed.connect(_choose.bind(c[0], o[0]))
 			row.add_child(b)
 			chips[c[0] + ":" + o[0]] = b
+	venue_note = Label.new()
+	venue_note.add_theme_font_size_override("font_size", 22)
+	rows.add_child(venue_note)
 	var done := Button.new()
 	done.text = "DONE"
 	done.focus_mode = Control.FOCUS_NONE
@@ -1090,10 +1127,13 @@ func _build_stadium_menu() -> void:
 	fall_fx.local_coords = false
 	add_child(fall_fx)
 	_apply_stadium()
+	_load_venue()
 
 func _choose(key: String, value: String) -> void:
 	opts[key] = value
 	_apply_stadium()
+	if key == "venue":
+		_load_venue()
 	var saved := ConfigFile.new()
 	for k in opts:
 		saved.set_value("stadium", k, opts[k])
@@ -1103,10 +1143,11 @@ func _apply_stadium() -> void:
 	for id in chips:
 		var kv: PackedStringArray = id.split(":")
 		chips[id].set_pressed_no_signal(opts[kv[0]] == kv[1])
+	var wx: String = "clear" if venue in ["dome", "glass"] else opts.wx   # indoors
 	# field art painted by the web game itself
 	var surf: String = opts.surf
 	var pat: String = "plain" if surf in ["concrete", "dirt"] else opts.pat
-	if opts.wx == "snow" and surf != "dirt" and surf != "concrete":
+	if wx == "snow" and not venue in ["dome", "glass"] and surf != "dirt" and surf != "concrete":
 		surf = "snow"
 		pat = "stripes"
 	field_mat.albedo_texture = load("res://assets/field_%s_%s_%s.png" % [surf, pat, opts.mid])
@@ -1116,7 +1157,7 @@ func _apply_stadium() -> void:
 		"dusk": [Color("#8f7590"), Color("#c9d4e8"), 0.75, Color("#ffd9b0"), 0.85, 0.95],
 		"night": [Color("#0b1022"), Color("#a9bbdd"), 0.55, Color("#dfe8ff"), 0.8, 0.8],
 	}[opts.time]
-	var grey: float = {"clear": 0.0, "partly": 0.25, "overcast": 0.7, "rain": 0.8, "snow": 0.65, "fog": 0.75}[opts.wx]
+	var grey: float = {"clear": 0.0, "partly": 0.25, "overcast": 0.7, "rain": 0.8, "snow": 0.65, "fog": 0.75}[wx]
 	var cloud := Color("#9aa0a8") if opts.time != "night" else Color("#1b1f2a")
 	sky_env.background_color = look[0].lerp(cloud, grey)
 	sky_env.ambient_light_color = look[1]
@@ -1125,10 +1166,10 @@ func _apply_stadium() -> void:
 	sun.light_energy = look[4] * (1.0 - grey * 0.6)
 	var dim: float = look[5] * (1.0 - grey * 0.15)
 	crowd_mat.set_shader_parameter("tint", Vector3(dim, dim, dim))
-	sky_env.fog_enabled = opts.wx in ["fog", "rain", "snow"]
+	sky_env.fog_enabled = wx in ["fog", "rain", "snow"]
 	sky_env.fog_light_color = sky_env.background_color.lightened(0.15 if opts.time != "night" else 0.0)
-	sky_env.fog_density = {"fog": 0.014, "rain": 0.004, "snow": 0.005}.get(opts.wx, 0.0)
-	_weather(opts.wx)
+	sky_env.fog_density = {"fog": 0.014, "rain": 0.004, "snow": 0.005}.get(wx, 0.0)
+	_weather(wx)
 
 func _weather(wx: String) -> void:
 	fall_fx.emitting = wx == "rain" or wx == "snow"
@@ -1158,3 +1199,51 @@ func _weather_follow() -> void:
 	menu_btn.visible = state == "presnap"
 	if fall_fx.visible:
 		fall_fx.position = Vector3(cam.position.x, 13.0 if opts.wx == "rain" else 11.0, cam.position.z + 31.0)
+
+# ---------------------------------------------------------------- other stadium layouts, exported from the web game
+# Downloaded only when picked, so they add nothing to the first load.
+func _venue_file(file: String) -> PackedByteArray:
+	if not OS.has_feature("web"):
+		return FileAccess.get_file_as_bytes("res://stadiums/" + file)
+	var req := HTTPRequest.new()
+	add_child(req)
+	var base: String = JavaScriptBridge.eval("new URL('.', window.location.href).href", true)
+	if req.request(base + "stadiums/" + file) != OK:
+		req.queue_free()
+		return PackedByteArray()
+	var got: Array = await req.request_completed
+	req.queue_free()
+	return got[3] if got[0] == HTTPRequest.RESULT_SUCCESS and got[1] == 200 else PackedByteArray()
+
+func _load_venue() -> void:
+	if venue_busy:
+		return   # the running load picks up the latest choice when it finishes
+	venue_busy = true
+	while venue != opts.venue:
+		var want: String = opts.venue
+		var node: Node3D = null
+		var fans: Dictionary
+		if want == "home":
+			node = _assemble(load("res://assets/env.glb").instantiate(), home_insts)
+			fans = JSON.parse_string(FileAccess.get_file_as_string("res://assets/fans.json"))
+		else:
+			venue_note.text = "Loading stadium..."
+			var glb: PackedByteArray = await _venue_file(want + ".glb")
+			var inst_bytes: PackedByteArray = await _venue_file(want + "_inst.json")
+			var fan_bytes: PackedByteArray = await _venue_file(want + "_fans.json")
+			var doc := GLTFDocument.new()
+			var st := GLTFState.new()
+			if glb.is_empty() or inst_bytes.is_empty() or fan_bytes.is_empty() or doc.append_from_buffer(glb, "", st) != OK:
+				venue_note.text = "Could not load that stadium."
+				opts.venue = venue
+				break
+			node = _assemble(doc.generate_scene(st), JSON.parse_string(inst_bytes.get_string_from_utf8()))
+			fans = JSON.parse_string(fan_bytes.get_string_from_utf8())
+		stadium_node.queue_free()
+		crowd_node.queue_free()
+		stadium_node = node
+		crowd_node = _make_crowd(fans)
+		venue = want
+		venue_note.text = ""
+	venue_busy = false
+	_apply_stadium()
