@@ -33,6 +33,10 @@ func _ready() -> void:
 			if skeleton != null:
 				skeleton.force_update_all_bone_transforms()
 		var audit := _audit_equipment(actor, String(row["helmet_id"]), row.get("fit_alignment", {}))
+		var pose_audit := await _audit_head_pose_follow(actor, String(row["helmet_id"]))
+		audit["animated_head_pose"] = pose_audit
+		if not bool(pose_audit.get("ok", false)):
+			_failures.append("%s: helmet did not remain rigidly seated on the animated head bone (%s)." % [row["helmet_id"], pose_audit.get("error", "pose-follow check failed")])
 		audit["player"] = actor
 		_result_rows[row_index] = audit
 
@@ -211,6 +215,60 @@ func _audit_equipment(player: Node3D, helmet_id: String, fit_alignment: Dictiona
 		"chin_vertex_count": chin_vertex_count,
 	}
 
+
+func _audit_head_pose_follow(player: Node3D, helmet_id: String) -> Dictionary:
+	# Exercise the real head-bone attachment with a compound animated-style
+	# rotation. The skinned face and helmet must inherit the same bone transform.
+	var skeleton_nodes := player.find_children("*", "Skeleton3D", true, false)
+	if skeleton_nodes.is_empty():
+		return {"ok": false, "error": "player skeleton missing"}
+	var skeleton := skeleton_nodes[0] as Skeleton3D
+	var head_index := skeleton.find_bone(HelmetEquipment.HEAD_BONE_NAME)
+	var attachment := skeleton.get_node_or_null(HelmetEquipment.ATTACHMENT_NAME) as BoneAttachment3D
+	if head_index < 0 or attachment == null:
+		return {"ok": false, "error": "head attachment missing"}
+	var helmet := attachment.get_node_or_null(HelmetEquipment.MODEL_NODE_NAME) as Node3D
+	if helmet == null:
+		return {"ok": false, "error": "helmet model missing"}
+
+	var original_rotation := skeleton.get_bone_pose_rotation(head_index)
+	var original_position := skeleton.get_bone_pose_position(head_index)
+	var original_scale := skeleton.get_bone_pose_scale(head_index)
+	var local_fit_before := attachment.global_transform.affine_inverse() * helmet.global_transform
+	var head_global_before := skeleton.get_bone_global_pose(head_index)
+	var test_rotation := original_rotation * Quaternion(Vector3.UP, deg_to_rad(18.0)) * Quaternion(Vector3.RIGHT, deg_to_rad(-12.0))
+	skeleton.set_bone_pose_rotation(head_index, test_rotation)
+	skeleton.force_update_all_bone_transforms()
+	attachment.force_update_transform()
+	await get_tree().process_frame
+	skeleton.force_update_all_bone_transforms()
+	attachment.force_update_transform()
+	var local_fit_after := attachment.global_transform.affine_inverse() * helmet.global_transform
+	var head_global_after := skeleton.get_bone_global_pose(head_index)
+	var head_motion := head_global_before.origin.distance_to(head_global_after.origin) + head_global_before.basis.get_euler().distance_to(head_global_after.basis.get_euler())
+	var relative_position_error := local_fit_before.origin.distance_to(local_fit_after.origin)
+	var relative_basis_error := (
+		local_fit_before.basis.x.distance_to(local_fit_after.basis.x)
+		+ local_fit_before.basis.y.distance_to(local_fit_after.basis.y)
+		+ local_fit_before.basis.z.distance_to(local_fit_after.basis.z)
+	)
+	var passed := head_motion > 0.05 and relative_position_error < 0.001 and relative_basis_error < 0.001
+
+	# Restore the exact original pose so screenshots and subsequent checks remain neutral.
+	skeleton.set_bone_pose_rotation(head_index, original_rotation)
+	skeleton.set_bone_pose_position(head_index, original_position)
+	skeleton.set_bone_pose_scale(head_index, original_scale)
+	skeleton.force_update_all_bone_transforms()
+	attachment.force_update_transform()
+	await get_tree().process_frame
+	return {
+		"ok": passed,
+		"head_pose_changed": head_motion,
+		"helmet_attachment_position_error": relative_position_error,
+		"helmet_attachment_basis_error": relative_basis_error,
+		"test_yaw_degrees": 18.0,
+		"test_pitch_degrees": -12.0,
+	}
 
 func _bounds_from_points(points: Array[Vector3]) -> AABB:
 	var bounds := AABB()
