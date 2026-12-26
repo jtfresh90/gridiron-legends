@@ -33,7 +33,7 @@ func _ready() -> void:
 			if skeleton != null:
 				skeleton.force_update_all_bone_transforms()
 		var audit := _audit_equipment(actor, String(row["helmet_id"]), row.get("fit_alignment", {}))
-		var pose_audit := await _audit_head_pose_follow(actor, String(row["helmet_id"]))
+		var pose_audit := _audit_head_pose_follow(actor, String(row["helmet_id"]))
 		audit["animated_head_pose"] = pose_audit
 		if not bool(pose_audit.get("ok", false)):
 			_failures.append("%s: helmet did not remain rigidly seated on the animated head bone (%s)." % [row["helmet_id"], pose_audit.get("error", "pose-follow check failed")])
@@ -240,7 +240,6 @@ func _audit_head_pose_follow(player: Node3D, helmet_id: String) -> Dictionary:
 	skeleton.set_bone_pose_rotation(head_index, test_rotation)
 	skeleton.force_update_all_bone_transforms()
 	attachment.force_update_transform()
-	await get_tree().process_frame
 	skeleton.force_update_all_bone_transforms()
 	attachment.force_update_transform()
 	var local_fit_after := attachment.global_transform.affine_inverse() * helmet.global_transform
@@ -260,7 +259,6 @@ func _audit_head_pose_follow(player: Node3D, helmet_id: String) -> Dictionary:
 	skeleton.set_bone_pose_scale(head_index, original_scale)
 	skeleton.force_update_all_bone_transforms()
 	attachment.force_update_transform()
-	await get_tree().process_frame
 	return {
 		"ok": passed,
 		"head_pose_changed": head_motion,
