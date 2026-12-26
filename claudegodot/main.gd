@@ -1206,6 +1206,7 @@ func _venue_file(file: String) -> PackedByteArray:
 	if not OS.has_feature("web"):
 		return FileAccess.get_file_as_bytes("res://stadiums/" + file)
 	var req := HTTPRequest.new()
+	req.accept_gzip = false   # the browser already unzips what the host sends
 	add_child(req)
 	var base: String = JavaScriptBridge.eval("new URL('.', window.location.href).href", true)
 	if req.request(base + "stadiums/" + file) != OK:
