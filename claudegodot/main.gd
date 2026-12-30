@@ -1044,7 +1044,7 @@ func _demo() -> void:
 
 # ---------------------------------------------------------------- stadium options (same names as the web editor)
 const CHOICES := [
-	["venue", "Stadium", [["home", "Home"], ["small", "Small"], ["horseshoe", "Horseshoe"], ["tiers", "Three decks"], ["dome", "Dome"], ["retract", "Retractable"], ["glass", "Glass roof"]]],
+	["venue", "Stadium", [["home", "Home"], ["small", "Small"], ["horseshoe", "Horseshoe"], ["tiers", "Three decks"], ["dome", "Dome"], ["retract", "Retractable"], ["glass", "Glass roof"], ["custom", "My design"]]],
 	["time", "Time", [["day", "Day"], ["dusk", "Dusk"], ["night", "Night"]]],
 	["wx", "Weather", [["clear", "Clear"], ["partly", "Partly cloudy"], ["overcast", "Overcast"], ["rain", "Rain"], ["snow", "Snow"], ["fog", "Fog"]]],
 	["surf", "Surface", [["grass", "Grass"], ["turf", "Artificial turf"], ["concrete", "Concrete"], ["dirt", "Dirt"]]],
@@ -1068,6 +1068,8 @@ var home_insts: Array
 var venue := "home"        # the one on screen
 var venue_busy := false
 var venue_note: Label
+var design := {}           # facts about the stadium built in the editor page, if there is one
+var design_field: Array = []
 
 func _build_stadium_menu() -> void:
 	var saved := ConfigFile.new()
@@ -1089,15 +1091,15 @@ func _build_stadium_menu() -> void:
 	menu.add_theme_stylebox_override("panel", bg)
 	layer.add_child(menu)
 	var rows := VBoxContainer.new()
-	rows.add_theme_constant_override("separation", 14)
+	rows.add_theme_constant_override("separation", 10)
 	menu.add_child(rows)
 	for c in CHOICES:
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
+		row.add_theme_constant_override("separation", 6)
 		rows.add_child(row)
 		var title := Label.new()
 		title.text = c[1]
-		title.custom_minimum_size = Vector2(200, 0)
+		title.custom_minimum_size = Vector2(170, 0)
 		title.add_theme_font_size_override("font_size", 24)
 		row.add_child(title)
 		for o in c[2]:
@@ -1105,11 +1107,23 @@ func _build_stadium_menu() -> void:
 			b.text = o[1]
 			b.toggle_mode = true
 			b.focus_mode = Control.FOCUS_NONE
-			b.custom_minimum_size = Vector2(130, 58)
-			b.add_theme_font_size_override("font_size", 22)
+			b.custom_minimum_size = Vector2(100, 54)
+			b.add_theme_font_size_override("font_size", 20)
 			b.pressed.connect(_choose.bind(c[0], o[0]))
 			row.add_child(b)
 			chips[c[0] + ":" + o[0]] = b
+	chips["venue:custom"].visible = false
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 16)
+	if OS.has_feature("web"):
+		var edit := Button.new()
+		edit.text = "DESIGN MY OWN STADIUM  (opens the full editor)"
+		edit.focus_mode = Control.FOCUS_NONE
+		edit.custom_minimum_size = Vector2(0, 58)
+		edit.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		edit.add_theme_font_size_override("font_size", 22)
+		edit.pressed.connect(func(): JavaScriptBridge.eval("location.href = new URL('editor/index.html', location.href).href", true))
+		foot.add_child(edit)
 	venue_note = Label.new()
 	venue_note.add_theme_font_size_override("font_size", 22)
 	rows.add_child(venue_note)
@@ -1117,17 +1131,58 @@ func _build_stadium_menu() -> void:
 	done.text = "DONE"
 	done.focus_mode = Control.FOCUS_NONE
 	done.custom_minimum_size = Vector2(200, 64)
-	done.size_flags_horizontal = Control.SIZE_SHRINK_END
+	done.size_flags_horizontal = Control.SIZE_SHRINK_END | Control.SIZE_EXPAND
 	done.add_theme_font_size_override("font_size", 26)
 	done.pressed.connect(func(): menu.visible = false)
-	rows.add_child(done)
+	foot.add_child(done)
+	rows.add_child(foot)
 	fall_fx = CPUParticles3D.new()
 	fall_fx.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	fall_fx.emission_box_extents = Vector3(24, 1, 24)
 	fall_fx.local_coords = false
 	add_child(fall_fx)
 	_apply_stadium()
+	_find_design()
+
+# The editor page leaves its stadium in the browser's storage. Read it if it is there.
+const READ_DESIGN := """window.__cgV = null;
+(() => { const no = () => { window.__cgV = false; };
+ try { const q = indexedDB.open('claudegodot', 1);
+  q.onupgradeneeded = () => q.result.createObjectStore('venue');
+  q.onerror = no;
+  q.onsuccess = () => { const g = q.result.transaction('venue').objectStore('venue').get('custom');
+   g.onsuccess = () => { window.__cgV = g.result || false; }; g.onerror = no; };
+ } catch (e) { no(); } })();"""
+
+func _find_design() -> void:
+	if OS.has_feature("web"):
+		venue_busy = true
+		JavaScriptBridge.eval(READ_DESIGN, true)
+		while JavaScriptBridge.eval("window.__cgV === null", true):
+			await get_tree().process_frame
+		venue_busy = false
+		if JavaScriptBridge.eval("window.__cgV !== false", true):
+			design = JSON.parse_string(JavaScriptBridge.eval("window.__cgV.meta", true))
+			chips["venue:custom"].visible = true
+			# just sent over from the editor: show it, with its kickoff time and weather
+			if JavaScriptBridge.eval("location.search.indexOf('custom=1') >= 0", true):
+				opts.venue = "custom"
+				opts.time = design.time
+				opts.wx = "partly" if design.wx == "dynamic" else design.wx
+				JavaScriptBridge.eval("history.replaceState(null, '', location.pathname)", true)
+	if opts.venue == "custom" and design.is_empty():
+		opts.venue = "home"
+	_apply_stadium()
 	_load_venue()
+
+func _indoor() -> bool:
+	return venue in ["dome", "glass"] or (venue == "custom" and design.indoor)
+
+func _png_texture(bytes: PackedByteArray) -> ImageTexture:
+	var img := Image.new()
+	img.load_png_from_buffer(bytes)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 func _choose(key: String, value: String) -> void:
 	opts[key] = value
@@ -1143,14 +1198,20 @@ func _apply_stadium() -> void:
 	for id in chips:
 		var kv: PackedStringArray = id.split(":")
 		chips[id].set_pressed_no_signal(opts[kv[0]] == kv[1])
-	var wx: String = "clear" if venue in ["dome", "glass"] else opts.wx   # indoors
+	var wx: String = "clear" if _indoor() else opts.wx
 	# field art painted by the web game itself
 	var surf: String = opts.surf
 	var pat: String = "plain" if surf in ["concrete", "dirt"] else opts.pat
-	if wx == "snow" and not venue in ["dome", "glass"] and surf != "dirt" and surf != "concrete":
+	if wx == "snow" and surf != "dirt" and surf != "concrete":
 		surf = "snow"
 		pat = "stripes"
-	field_mat.albedo_texture = load("res://assets/field_%s_%s_%s.png" % [surf, pat, opts.mid])
+	if venue == "custom":   # the editor painted its own field
+		field_mat.albedo_texture = design_field[1 if wx == "snow" else 0]
+	else:
+		field_mat.albedo_texture = load("res://assets/field_%s_%s_%s.png" % [surf, pat, opts.mid])
+	for id in chips:
+		if id.begins_with("surf:") or id.begins_with("pat:") or id.begins_with("mid:"):
+			chips[id].disabled = venue == "custom"
 	# sky and light
 	var look: Array = {
 		"day": [Color("#8fbce8"), Color("#d6e2f2"), 0.8, Color("#fff4e0"), 1.0, 1.0],
@@ -1229,9 +1290,20 @@ func _load_venue() -> void:
 			fans = JSON.parse_string(FileAccess.get_file_as_string("res://assets/fans.json"))
 		else:
 			venue_note.text = "Loading stadium..."
-			var glb: PackedByteArray = await _venue_file(want + ".glb")
-			var inst_bytes: PackedByteArray = await _venue_file(want + "_inst.json")
-			var fan_bytes: PackedByteArray = await _venue_file(want + "_fans.json")
+			var glb: PackedByteArray
+			var inst_bytes: PackedByteArray
+			var fan_bytes: PackedByteArray
+			if want == "custom":
+				await get_tree().process_frame
+				glb = JavaScriptBridge.eval("window.__cgV.glb", true)
+				inst_bytes = String(JavaScriptBridge.eval("window.__cgV.inst", true)).to_utf8_buffer()
+				fan_bytes = String(JavaScriptBridge.eval("window.__cgV.fans", true)).to_utf8_buffer()
+				design_field = [_png_texture(JavaScriptBridge.eval("window.__cgV.field", true)),
+					_png_texture(JavaScriptBridge.eval("window.__cgV.snow", true))]
+			else:
+				glb = await _venue_file(want + ".glb")
+				inst_bytes = await _venue_file(want + "_inst.json")
+				fan_bytes = await _venue_file(want + "_fans.json")
 			var doc := GLTFDocument.new()
 			var st := GLTFState.new()
 			if glb.is_empty() or inst_bytes.is_empty() or fan_bytes.is_empty() or doc.append_from_buffer(glb, "", st) != OK:
