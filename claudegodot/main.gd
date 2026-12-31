@@ -76,10 +76,97 @@ func _ready() -> void:
 	_build_ui()
 	_build_stadium_menu()
 	_reset_play()
+	intro = preload("res://intro.gd").new()
+	add_child(intro)
+	intro.setup(self)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="):
 			shot_dir = a.substr(7)
 			_demo()
+			return
+		if a.begins_with("--intro="):
+			shot_dir = a.substr(8)
+			_demo_intro()
+			return
+	_open_intro()
+
+var intro: Node
+
+# Play the pre-game once the chosen stadium is up. Coming back from the editor goes straight to the field.
+func _open_intro() -> void:
+	if OS.has_feature("web") and JavaScriptBridge.eval("location.search.indexOf('custom=1') >= 0", true):
+		return
+	intro.start()
+	intro.set_process(false)
+	for i in 3: await get_tree().process_frame
+	while venue_busy: await get_tree().process_frame
+	intro.set_process(true)
+
+func _make_referee() -> Node3D:
+	var node := Node3D.new()
+	var model: Node3D = load("res://assets/player_home.glb").instantiate()
+	model.scale = Vector3.ONE * 1.05
+	node.add_child(model)
+	add_child(node)
+	var ap: AnimationPlayer = model.find_children("*", "AnimationPlayer", true, false)[0]
+	_cut_clips(ap)
+	var skel: Skeleton3D = model.find_children("*", "Skeleton3D", true, false)[0]
+	var body: MeshInstance3D = model.find_children("kit", "MeshInstance3D", true, false)[0]
+	body.mesh = _with_rest_height(body.mesh, "home")
+	body.custom_aabb = AABB(Vector3(-130, -20, -130), Vector3(260, 260, 260))
+	var skin: Color = SKINS[randi() % SKINS.size()]
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode cull_disabled;
+void fragment() {
+	ALBEDO = mod(floor(UV2.y / 4.5), 2.0) < 1.0 ? vec3(0.85) : vec3(0.02);
+	ROUGHNESS = 0.8;
+}"""
+	var stripes := ShaderMaterial.new()
+	stripes.shader = sh
+	for i in body.mesh.get_surface_count():
+		var n: String = body.mesh.surface_get_material(i).resource_name
+		if n.begins_with("jersey"):
+			body.set_surface_override_material(i, stripes)
+		elif n.begins_with("skin_tex_2"):
+			body.set_surface_override_material(i, _flat(Color("#d9d9d9"), 0.8))
+		elif n.ends_with("401a09") or n.ends_with("e6e6e6") and not n.begins_with("part5"):
+			body.set_surface_override_material(i, _flat(skin, 0.7))
+		elif n.ends_with("000843") or n.ends_with("e6e6e6"):
+			body.set_surface_override_material(i, _flat(Color("#111111"), 0.7))
+	var cap := MeshInstance3D.new()
+	var dome := SphereMesh.new()
+	dome.radius = 10.5
+	dome.height = 12.0
+	dome.is_hemisphere = true
+	cap.mesh = dome
+	cap.material_override = _flat(Color("#111111"), 0.8)
+	var head := _attach(skel, "mixamorigHead")
+	head.add_child(cap)
+	cap.transform = _bind(body, skel, "mixamorigHead") * Transform3D(Basis(), Vector3(_head_centre_x(body.mesh), 185.0, 1.5))
+	return node
+
+func _demo_intro() -> void:
+	Engine.max_fps = 30
+	for i in 10: await get_tree().process_frame
+	intro.start()
+	intro.set_process(false)
+	while venue_busy: await get_tree().process_frame
+	var shots := {"open": [1.5, 6.0], "warm": [2.0, 8.0], "out_away": [2.5, 7.0], "out_home": [2.0, 4.0, 8.0], "toss": [1.5, 4.0, 7.0], "kick": [1.0, 2.3, 4.2, 6.5]}
+	while intro.on:
+		var nm: String = intro.PHASES[intro.phase][0]
+		var before: float = intro.pt
+		# draw only the frames around a screenshot (there is no GPU in the test machine)
+		RenderingServer.render_loop_enabled = shots[nm].any(func(at): return at - before < 0.2 and at >= before)
+		intro._process(1.0 / 30.0)
+		await get_tree().process_frame
+		for at in shots[nm]:
+			if before < at and intro.pt >= at and intro.PHASES[intro.phase][0] == nm:
+				await _shot("i_%s_%d" % [nm, int(at * 10)])
+	RenderingServer.render_loop_enabled = true
+	for i in 6: await get_tree().process_frame
+	await _shot("i_zz_presnap")
+	get_tree().quit()
 
 # ---------------------------------------------------------------- world
 func _build_world() -> void:
@@ -167,6 +254,10 @@ func _assemble(src: Node3D, inst_list: Array) -> Node3D:
 			parent.add_child(mi)
 			continue
 		var x: Transform3D = _xform_to(m, src).translated(SCENE_SHIFT)
+		# the web scene was captured with its kickoff ball teed up at midfield; the game has its own ball
+		var bb: AABB = x * m.get_aabb()
+		if bb.size.length() < 0.6 and bb.get_center().distance_to(Vector3(0, 0.15, 0)) < 0.5:
+			continue
 		for i in m.mesh.get_surface_count():
 			var mat: Material = m.mesh.surface_get_material(i)
 			if mat is BaseMaterial3D and mat.resource_name.begins_with("unlit"):
@@ -467,7 +558,7 @@ func _with_rest_height(src: Mesh, side: String) -> ArrayMesh:
 		var uv2 := PackedVector2Array()
 		uv2.resize(verts.size())
 		for k in verts.size():
-			uv2[k] = Vector2(verts[k].y, 0)
+			uv2[k] = Vector2(verts[k].y, verts[k].x)
 		arr[Mesh.ARRAY_TEX_UV2] = uv2
 		var flags: int = src.surface_get_format(i) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, flags)
@@ -838,6 +929,8 @@ func _fly(delta: float) -> void:
 		if carrier.pos().z >= 50.0: _dead("TOUCHDOWN!", 50.0)
 
 func _process(delta: float) -> void:
+	if state == "intro": return   # intro.gd is in charge
+	ball.visible = true
 	delta = min(delta, 0.05)
 	t += delta if state != "air" else delta
 	if state == "play":
@@ -1124,6 +1217,16 @@ func _build_stadium_menu() -> void:
 		edit.add_theme_font_size_override("font_size", 22)
 		edit.pressed.connect(func(): JavaScriptBridge.eval("location.href = new URL('editor/index.html', location.href).href", true))
 		foot.add_child(edit)
+	var again := Button.new()
+	again.text = "PLAY INTRO"
+	again.focus_mode = Control.FOCUS_NONE
+	again.custom_minimum_size = Vector2(170, 58)
+	again.add_theme_font_size_override("font_size", 22)
+	again.pressed.connect(func():
+		if venue_busy: return
+		menu.visible = false
+		intro.start())
+	foot.add_child(again)
 	venue_note = Label.new()
 	venue_note.add_theme_font_size_override("font_size", 22)
 	rows.add_child(venue_note)
