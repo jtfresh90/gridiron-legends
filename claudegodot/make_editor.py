@@ -1,6 +1,6 @@
-# Builds claudegodot/editor/index.html: the web game (test90) opened on its own stadium
+# Builds claudegodot/editor/index.html: the web game (test98) opened on its own stadium
 # editor, with a button that hands the design to the Godot build.
-# usage: python3 make_editor.py test90_index.html out.html
+# usage: python3 make_editor.py test98_index.html out.html
 import sys
 s = open(sys.argv[1]).read()
 
@@ -14,12 +14,14 @@ def rep(a, new):
     assert a in s, a
     s = s.replace(a, new, 1)
 
-# assets still come from test90
-# before the first script, so every relative path resolves like it does in test90
+# assets still come from test98
+# before the first script, so every relative path resolves like it does in test98
 i = s.index('<script')
-s = s[:i] + '<base href="../../test90/">\n' + s[i:]
+s = s[:i] + '<base href="../../test98/">\n' + s[i:]
 
 # replace the .glb download with a full hand-off: structure, seats, fans and field art
+# the editor page must not install test98's offline cache
+rep('navigator.serviceWorker.register("sw.js")', 'Promise.reject()')
 cut('function stadExport(', 'function ribbonCanvas(', r'''function stadExport(t,ru,cb){if(!ok||!T.GLTFExporter)return cb(null,'This device cannot export.');try{
  const d0=detail;detail=2;try{if(FANS&&(!IMPA||!FANS.kinds||FANS.rp!==PPL.names.length))FANS=null;bakeFans();build({home:t,away:t,rules:ru});}finally{detail=d0;}spKey='';
  if(!FANS||!IMPA)return cb(null,'The crowd models are still loading. Try again in a moment.');
@@ -33,7 +35,7 @@ cut('function stadExport(', 'function ribbonCanvas(', r'''function stadExport(t,
  scene.traverse(m=>{if(!m.isMesh||m.isSkinnedMesh||!vis(m)||skipped(m))return;const a=m.geometry.attributes;if(!a.position||a.cellO||a.iColA)return;const mats=[].concat(m.material);if(mats.every(q=>q.visible===false||(q.transparent&&q.opacity<.04)))return;if(mats.some(q=>q.isShaderMaterial))return;
   try{const g=new T.BufferGeometry(),src=m.geometry;g.setAttribute('position',a.position);if(a.normal)g.setAttribute('normal',a.normal);if(a.uv)g.setAttribute('uv',a.uv);if(a.color&&mats[0].vertexColors)g.setAttribute('color',a.color);g.setIndex(src.index);for(const q of src.groups)g.addGroup(q.start,q.count,q.materialIndex);if(!a.normal)g.computeVertexNormals();
    let mt=Array.isArray(m.material)&&g.groups.length?mats.map(conv):conv(mats[0]);
-   if(a.seatPart){const tc=new T.Color(String(mats[0].customProgramCacheKey()).slice(4)),C=new Float32Array(a.position.count*3);for(let i=0;i<a.position.count;i++){const p=a.seatPart.getX(i);C.set([.16+(tc.r-.16)*p,.17+(tc.g-.17)*p,.19+(tc.b-.19)*p],i*3);}g.setAttribute('color',new T.BufferAttribute(C,3));mt=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.7,side:mats[0].side});}
+   if(a.seatPart){const tc=new T.Color(String(mats[0].customProgramCacheKey()).replace(/^seat(lo)?/,'')),C=new Float32Array(a.position.count*3);for(let i=0;i<a.position.count;i++){const p=a.seatPart.getX(i);C.set([.16+(tc.r-.16)*p,.17+(tc.g-.17)*p,.19+(tc.b-.19)*p],i*3);}g.setAttribute('color',new T.BufferAttribute(C,3));mt=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.7,side:mats[0].side});}
    const add=(mx,k)=>{const c=new T.Mesh(g,k||mt);mx.decompose(c.position,c.quaternion,c.scale);root.add(c);};
    if(!m.isInstancedMesh){add(m.matrixWorld);return;}
    if(!m.count)return;const im=new T.Matrix4(),q=new T.Color();
@@ -65,9 +67,9 @@ rep('function go(s){scr=s;view.pid=null;render();}', r'''function go(s){scr=s;vi
  mk('Back to game',()=>{location.href=back.href;}).style.background='#44506a';
  const send=mk('Use this stadium in claudegodot',()=>{send.textContent='Building the stadium...';send.disabled=true;
   const fail=m=>{send.disabled=false;send.textContent='Use this stadium in claudegodot';alert(m||'That did not work.');};
-  setTimeout(()=>V.stadExport(editTeam(),E.RULES[view.prules||'pro'],(rec,why)=>{if(!rec)return fail(why);
+  setTimeout(()=>window.__lazyExporter().catch(()=>false).then(()=>V.stadExport(editTeam(),E.RULES[view.prules||'pro'],(rec,why)=>{if(!rec)return fail(why);
    const q=indexedDB.open('claudegodot',1);q.onupgradeneeded=()=>q.result.createObjectStore('venue');q.onerror=()=>fail('Could not save on this device.');
-   q.onsuccess=()=>{const x=q.result.transaction('venue','readwrite');x.objectStore('venue').put(rec,'custom');x.oncomplete=()=>{location.href=back.href+'?custom=1';};x.onerror=()=>fail('Not enough storage on this device.');};}),60);});
+   q.onsuccess=()=>{const x=q.result.transaction('venue','readwrite');x.objectStore('venue').put(rec,'custom');x.oncomplete=()=>{location.href=back.href+'?custom=1';};x.onerror=()=>fail('Not enough storage on this device.');};})),60);});
  addEventListener('load',()=>{document.body.appendChild(bar);document.body.style.paddingBottom='70px';
   setTimeout(()=>{try{const i=EXT.findIndex(t=>t.abbr==='BUF');view.edfrom='builder';view.bt=i<0?0:i;go('stadium');}catch(e){}},1500);});
 })();''')
